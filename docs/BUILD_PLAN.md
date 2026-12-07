@@ -1,0 +1,260 @@
+# ProfJero EduPro – Build Plan for Claude Code
+
+_Dec 7, 2026 · ProfJero Digital Studio_ (transcribed from the PDF plan)
+
+## How to use this plan
+
+Work through the phases in order, one task per Claude Code session. Phase 0 protects what already works; nothing new ships until it is done. Every task must keep ProfJero EduPro inside the Supabase Free plan.
+
+**Stack:** React app built with Vite 8, TanStack Query for data, Supabase (Postgres, Auth, Realtime, Storage) in project `nhfrjayhywzsfhacftdj`, hosted on Cloudflare Pages, installable as a web app (PWA with Workbox).
+
+## Working rules for Claude Code
+
+1. Read the repo first and write a short plan before changing code. Stop and ask if the plan touches more than one feature.
+2. Every database change is a migration file in the repo. Test it on the staging project first, then production.
+3. Take a database backup (`supabase db dump`) before any production migration.
+4. New features go behind a feature flag in `platform_settings`, off by default, switched on by the admin in the Platform console.
+5. No new paid service, no file stored per student, no new polling loop. Anything that adds requests per page load must justify them.
+6. Row Level Security on every new table, with a test for learner, teacher and admin access. Learners are minors: no learner can read another learner's private data.
+7. Test on a real Android phone in Chrome, an iPhone on iOS 15 or 16 if one is available, and a slow connection (Chrome DevTools "Slow 4G").
+8. Small pull requests, one feature each, with a plain-English summary for the teacher.
+
+## Free-tier guardrails
+
+| Resource | Free limit | Now (7 Dec 2026) | Rule for every task |
+|---|---|---|---|
+| Database size | 500 MB | 51 MB | Store text, not files; cap text fields; delete expired data |
+| File storage | 1 GB | 0 | Teachers only; students' uploads are read on the phone and discarded |
+| Egress | 5 GB | 0.34 GB | Select only needed columns; cache; paginate |
+| Log ingestion | 1 GB (dashboard) | 0.40 GB | Fewer requests: batch, cache, no tight polling |
+| Monthly active users | 50,000 | 196 | No action |
+| Realtime messages | 2 million | not measured | Subscribe only on pages that need live data |
+
+## Definition of done for every task
+
+- [ ] Works on Android Chrome, iPhone Safari and desktop
+- [ ] Request count per page load is the same or lower (check the Network tab)
+- [ ] RLS tested for learner, teacher and admin
+- [ ] Migration applied on staging, then production, with a backup taken
+- [ ] Feature flag in place and switched off until the teacher approves
+
+## Phase 0 – Stabilize (do first, about 1 week)
+
+Phase 0 fixes the iPhone and Android problems students report and cuts log volume roughly in half. No new features until every task here is done.
+
+### 0.1 Staging project and backups
+- Create a second free Supabase project named `profjero-staging` (the Free plan allows two active projects).
+- Apply all existing migrations to it and seed it with test accounts: 1 admin, 2 teachers, 10 learners, 1 class.
+- Point a Cloudflare Pages preview branch at staging using separate environment variables.
+- Add a `scripts/backup.sh` that runs `supabase db dump` for schema and data into a dated file kept outside the repo.
+
+### 0.2 iPhone white screen
+Cause: Vite 8 builds for Safari 16.4 and newer by default, so older iPhones (stuck on iOS 15 or early iOS 16) cannot run the JavaScript and show a blank page.
+- In `vite.config`, set `build.target` to `['es2020', 'safari14', 'chrome87', 'firefox78']`, or add `@vitejs/plugin-legacy` for iOS 12 to 16.3.
+- Check the code for APIs that need newer Safari (`structuredClone`, `Array.prototype.at`, `findLast`, regex lookbehind, `Intl.Segmenter`) and add guards or polyfills.
+- In `index.html`, add a small inline script (plain ES5) that listens for `error` and `unhandledrejection`. If the app has not mounted after 8 seconds, it shows a message: "This page could not load on your phone. Update iOS, or open the site in Chrome. [Reload]" and the iOS version.
+- Service worker: make sure a new deploy replaces old cached files (`skipWaiting`, `clientsClaim`, clean up outdated caches) so students never get a broken mix of old and new files.
+- Test in Safari on an iOS 15 simulator or BrowserStack's free trial.
+
+### 0.3 Android "Unsafe app blocked"
+Cause: some non-Chrome Android browsers package the site as an app built for old Android versions, which Android 15 and 16 block. Chrome installs it safely.
+- In the Install dialog, detect Android browsers that are not Chrome (Samsung Internet stays supported). Show a banner at the top: "To install, open this page in Chrome" with a copy-link button and an `intent://` link that opens Chrome.
+- Add a line under the Android steps: "If you see 'Unsafe app blocked', tap OK and install from Chrome instead."
+
+### 0.4 Cut request and log volume
+API gateway logs are 92% of log volume (about 7,300 requests a day). Target: under 3,500 a day at today's traffic.
+
+| Source of requests | Requests / day | Change |
+|---|---|---|
+| Preflight (OPTIONS) checks | 2,200 | Falls automatically as total requests fall |
+| `rpc/save_answer` | 888 | Keep answers in local storage; send in batches every 5 answers, on question change, on page hide and on submit. Keep the server timer authoritative |
+| `notifications` count (HEAD) | 490 | Poll every 3 minutes only while the tab is visible, or use the existing Realtime connection |
+| `courses`, `course_enrolments`, `profiles`, `platform_settings` | 620 | TanStack Query: `staleTime` 10 minutes, `refetchOnWindowFocus: false` app-wide |
+| `live_sessions` | 340 | Fetch on the timetable and class pages only; `staleTime` 2 minutes |
+
+- Extend the `my_context` RPC to return the dashboard bundle (profile, enrolments, classes, settings, unread count) in one call.
+- Add `Cache-Control` headers for static assets in Cloudflare Pages `_headers` (hashed assets: 1 year, `index.html`: no cache).
+
+### 0.5 Error and usage monitoring (free)
+- Create a table `client_errors` (message, stack (first 1,000 characters), url, user agent, app version, created_at). Insert through a rate-limited RPC: at most 5 errors per device per hour. A scheduled job deletes rows older than 14 days.
+- Add a Platform console page "Health" showing the 20 most common errors and the iOS/Android version split.
+- Weekly: check the Supabase usage page and log the numbers in the budget table (section "Free-tier budget").
+
+### 0.6 Navigation fixes from feedback
+24% of surveyed students scored navigation 6/10 or lower, and the class discussion shows students cannot find scores or groups.
+- Add a "My results" link on every assessment card and a "Results released" notification.
+- Add a "My group" card on the class page, with "Join a group" when the teacher allows self-join and a teacher setting for the maximum group size.
+
+## Phase 1 – Quick wins from student feedback (about 2 weeks)
+
+Phase 1 delivers six features students asked for in the 28 November survey, each cheap on the free tier because it stores only text or links.
+
+### 1.1 Grade history
+- New learner page `/learn/grades/history`: every released result with date, assessment, score, percentage and class average, newest first.
+- A line chart of percentage over time per course, drawn in the browser from the same query.
+- One query with only the needed columns, paginated 20 at a time. No new table.
+
+### 1.2 Summary notes (student-written)
+- Table `student_notes`: id, owner_id, course_id, lesson_id (nullable), title (max 120 characters), body (max 20,000 characters), updated_at. RLS: only the owner reads and writes.
+- Editor with autosave every 10 seconds of inactivity (not on every keystroke). Limit: 100,000 characters of notes per student in total (about 30 pages), enforced in the database.
+- "My notes" page, searchable by title, filterable by course, and a "Notes" tab on each lesson.
+- A "Listen" button reading the note aloud with the phone's built-in voice (shared component from 3.2).
+
+### 1.3 Video lessons through YouTube
+- Add a `video` block type to lessons storing only the YouTube video ID and an optional start time. Teachers paste a YouTube link; the app extracts the ID.
+- Embed with `youtube-nocookie.com`, loaded only when the student taps the thumbnail (saves data on page load).
+- Optional per-topic "Watch" list on course pages. Teachers upload videos to YouTube as Unlisted.
+
+### 1.4 Group video calls through Jitsi
+- Each study group gets a stable Jitsi room name generated from the group ID plus a random suffix stored on the group row.
+- "Start group call" button for group members; posts "Call started" in the group chat with the link. Nothing else stored.
+- "Schedule a group meeting" (requested in the survey): date, time and title stored on a `group_meetings` table; appears in each member's timetable (2.2).
+
+### 1.5 Computing simulators (no backend)
+Pure front-end tools under `/lab`, no database writes, so zero free-tier cost.
+1. Logic gates: AND, OR, NOT, NAND, NOR, XOR with clickable inputs and a live truth table.
+2. Machine cycle: steps a 3-instruction program (LOAD, ADD, STORE) through Fetch, Decode, Execute and Store, highlighting PC, MAR, MDR, the ALU and the three buses.
+3. Number converter: binary, denary and hexadecimal, showing the working.
+
+### 1.6 Teacher tools that save time now
+- Bulk import questions into a bank from a CSV file (template provided): type, question, options, correct answer, marks, explanation. Validate every row before inserting; show the errors.
+- Duplicate an assessment to another class.
+- Results export to CSV for the gradebook.
+
+## Phase 2 – Engagement (about 3 weeks)
+
+Phase 2 gives students a reason to return daily (challenges, reminders, XP) and gives teachers insight without extra work, using notifications that cost nothing per message.
+
+### 2.1 Scheduled daily challenges
+Build on the existing Challenge Arena (`/arena`, `/teach/challenges`).
+- Add `publish_at` and `close_at` to challenges. A challenge is visible when `now()` is between them, so scheduling needs no background job.
+- Teacher screen "Schedule challenges": a calendar to queue a challenge for each day, pulling 5 to 10 questions from a bank, with a "fill the next 2 weeks at random from this bank" button.
+- Students: a "Today's challenge" card on Home, one attempt per day, a streak counter, and a class leaderboard for the week.
+
+**Notifications, cheapest first:**
+1. In-app notification row when a challenge opens (created by the job below).
+2. Web push (free, VAPID keys): works on Android Chrome and desktop, and on iPhone only when the app is installed to the Home Screen on iOS 16.4 or newer. Table `push_subscriptions` (endpoint, keys, user_id). Ask permission after a student completes their first challenge, not on first visit.
+3. Email, opt-in only, through Brevo's free plan (300 emails a day). One email per student per day at most, sent in one batch at 6:00 GMT for challenges opening that day. If opted-in students exceed 250, switch to a weekly digest automatically.
+
+**Sender job:** `pg_cron` runs every day at 05:55 GMT, calls a Supabase Edge Function with `pg_net`. The function finds challenges opening today, writes in-app notifications, sends web pushes and the email batch, and records a `sent_at` so nothing sends twice. Brevo and VAPID keys are Edge Function secrets, never in the front end.
+
+### 2.2 Timetable and reminders
+- Personal timetable view combining live classes, group meetings (1.4), assessment deadlines and daily challenges, from existing tables plus a small `personal_events` table (title, start, end, repeat weekly yes/no). Maximum 50 personal events per student.
+- Reminders 30 minutes before live classes and 24 hours before deadlines, delivered by the same daily or hourly job through in-app and web push only (no email).
+
+### 2.3 XP and rankings
+- Extend the existing Leaders board. XP for: lesson completed (10), challenge completed (10, +5 if all correct), assessment submitted (20), helpful answer in discussion (5, when marked helpful by teacher or asker).
+- Store XP as rows in `xp_events` (user_id, reason, points, created_at) and a weekly total per class in a view. A monthly job rolls up and deletes event rows older than 90 days to keep the table small.
+- Weekly and all-time boards per class. Students can hide their name from public boards.
+
+### 2.4 Revision from mistakes
+- After results are released, every question a student got wrong goes into `revision_items` (user_id, question_id, due_on, interval_days, ease).
+- "Revise" card on Home: up to 10 due items a day. Correct answer: double the interval (1, 2, 4, 8, 16 days). Wrong answer: back to 1 day. Items answered correctly at 16 days are removed.
+- Shows the question's explanation after each answer.
+
+### 2.5 Teacher question analytics
+- On each assessment's "Results & marking" tab: per question, the percentage correct and, for multiple choice, how many picked each option, for example "60% chose MAR instead of PC".
+- Computed by one RPC on demand when the tab opens, not stored.
+- "Reteach list": the 5 questions with the lowest percentage correct, with a button to add them to a daily challenge.
+
+### 2.6 Mock exams
+- Use the existing Exam type with: sections (Objective, Theory), a strict timer, one attempt, results released by the teacher on a set date.
+- A "WASSCE-style" template: 40 objective questions plus a theory section. Teachers write the questions or use ones they are allowed to use; do not copy WAEC past papers into the platform without permission.
+- Readiness from mock results feeds the curriculum dashboard in 3.4.
+
+## Phase 3 – Bigger builds (about 4 to 6 weeks)
+
+Phase 3 builds the features that set ProfJero EduPro apart: working offline, the study companion with listening, and curriculum-linked readiness. All of them run on the phone or reuse existing data, so they stay free.
+
+### 3.1 Offline mode
+- "Download for offline" on each lesson and course: the service worker caches the lesson's text blocks and images (videos stay online). Show the download size first and a "Downloaded" badge.
+- Offline quizzes: practice quizzes and daily challenges can be answered offline. Answers queue in IndexedDB and sync when back online. Timed assessments, tests and exams stay online-only so results stay fair.
+- Offline notes: summary notes (1.2) editable offline, synced with last-edit-wins and a "conflict" copy if both changed.
+- "Low data mode" setting: no images until tapped, no auto-loading videos, smaller page sizes.
+- Storage cap: 50 MB of offline content per device, oldest removed first, shown in Settings.
+
+### 3.2 Study companion (upload notes, listen, revise)
+**Upload limits:** PDF, DOCX or TXT only, at most 2 MB per file, 3 uploads per student per day (counted on the server in `upload_quota`, reset daily).
+- The file never leaves the phone. Text is extracted in the browser (pdf.js for PDF, mammoth for DOCX) and only the text is saved, capped at 30,000 characters, in `study_docs` (owner_id, title, text, created_at). Maximum 5 documents kept per student; the student deletes one to add more.
+- Scanned PDFs or photos with no text show: "We could not read text from this file. Try a typed copy." (Photo text recognition comes later; it is too heavy for low-end phones now.)
+- **Listen:** read aloud with the phone's built-in voice (Web Speech API `speechSynthesis`). Split into sections by heading or every ~1,500 characters. Play, pause, next and previous section, speed 0.75x to 1.5x, and resume where the student stopped (saved locally). Pick an English voice, preferring `en-GB` or `en-NG` when available. iPhones need the first play to start from a tap.
+- **Key points (free, no AI):** an extractive summary in the browser that picks the 5 to 10 most important sentences by word frequency and headings, labelled "Auto-picked key sentences". Real AI summaries come in Phase 4.
+- **Flashcards:** students turn any highlighted sentence into a flashcard that joins their revision queue (2.4).
+- Copyright notice at upload: "Upload only your own notes or materials your teacher shared." Documents are private to the uploader.
+
+### 3.3 Question drafts from lesson notes (teachers)
+- In a question bank, "Draft questions from text": the teacher pastes lesson text; the app suggests fill-in-the-blank and true/false items from key sentences (rule-based, free).
+- AI-written multiple-choice drafts with explanations come in Phase 4. Drafts are never saved to the bank until the teacher edits and approves each one.
+
+### 3.4 Curriculum and WASSCE readiness
+- Tag lessons and bank questions with curriculum strands and sub-strands from the existing Curriculum Library (`/curriculum`). Bulk tagging screen for teachers.
+- Learner "Readiness" page: percentage correct per strand from assessments, challenges and revision, as green, amber or red, with "Revise this" links.
+- Teacher view: the class's weakest 5 strands. Computed by an RPC on demand; nothing extra stored.
+
+### 3.5 Teacher–student messaging (with safeguards)
+Learners are minors, so messages follow school-safe rules.
+- Only learner-to-teacher and teacher-to-learner threads within the same class. No learner-to-learner private messages.
+- Text only, max 1,000 characters, 30 messages per learner per day. No images or files.
+- Every thread is visible to platform admins and school admins (stated in the app). A "Report" button on every message.
+- Teachers set office hours; messages outside them show "Your teacher will reply during office hours."
+- Realtime subscription only while a thread is open; otherwise the unread count comes with `my_context`.
+- Messages older than 180 days are deleted by a monthly job.
+
+**Friends chat is not in this plan.** Private learner-to-learner chat with minors needs moderation the platform cannot staff yet. Study-group chats created by teachers (already in the platform) cover the need; revisit with funding.
+
+## Phase 4 – After funding
+
+Phase 4 holds the features that need paid services. Build the switches now (feature flags, a provider setting) so each can be turned on without rewriting the feature.
+
+| Feature | Why it waits | What to prepare now |
+|---|---|---|
+| AI summaries of uploaded notes | Needs a paid or rate-limited AI API | Keep 3.2's "Summary" area with the extractive version; one Edge Function `summarize` with a per-student daily quota of 3 |
+| AI question drafts with explanations | Same | Reuse 3.3's draft-review screen; drafts never auto-publish |
+| Server-generated voices (natural Ghanaian English, downloadable audio for offline) | Text-to-speech API cost and audio storage | `tts_provider` setting: `device` now, `server` later; cache audio only for teacher-approved lessons, in Cloudflare R2 or Supabase Storage |
+| WhatsApp and SMS reminders, weekly parent progress | Per-message cost | Store an opt-in phone number and parent contact with consent; notifications go through one `notify()` function so new channels plug in |
+| Local languages (Twi, Ewe, Ga) | Needs translation quality checked by native speakers | Keep all interface text in a translation file from Phase 0 onwards |
+| Play Store app (Trusted Web Activity) | One-off Google developer fee | Keep the manifest and icons valid; package with Bubblewrap when ready |
+| Supabase Pro | $25 a month | Upgrade when any free limit passes 80% for two weeks running |
+
+## Free-tier budget
+
+At 500 active learners, Phases 0 to 3 should use about 10% of the 500 MB database in normal use, and no more than about 35% even if every student fills every cap, because only text is stored and old rows are deleted. Estimates assume 500 learners; check them against real usage after each phase.
+
+| Feature | Main cost | Estimate at 500 learners | Cap that protects it |
+|---|---|---|---|
+| Summary notes (1.2) | Database | about 15 MB typical; 50 MB if every cap is filled | 100,000 characters of notes per student in total |
+| Study companion text (3.2) | Database | about 20 MB typical; 75 MB if every cap is filled | 30,000 characters per document, 5 kept per student, 3 uploads a day |
+| Messaging (3.5) | Database, Realtime | about 10 MB | 30 messages a day per learner, 180-day deletion |
+| XP and revision rows (2.3, 2.4) | Database | about 10 MB | 90-day roll-up, items removed when learned |
+| Client errors (0.5) | Database | under 1 MB | 5 per device per hour, 14-day deletion |
+| Video (1.3) | none | 0 | YouTube hosts the files |
+| Simulators (1.5) | none | 0 | Front end only |
+| Daily challenge emails (2.1) | Brevo free plan | up to 250 a day | Opt-in; weekly digest above 250 |
+| Offline mode (3.1) | Egress | +0.5 to 1 GB a month | Download once, cached on the phone, 50 MB cap |
+
+## Weekly monitoring checklist
+
+- [ ] Supabase usage page: write down database size, egress, log ingestion, realtime messages
+- [ ] Platform console Health page: top errors and any new iPhone or Android problems
+- [ ] Requests per day in the API logs (target under 3,500 at today's traffic, rising no faster than active users)
+- [ ] Any limit above 60%: find the cause before adding features; above 80% for two weeks: plan the Pro upgrade
+
+## Prompts to paste into Claude Code
+
+Start with prompt 0 once, then run one prompt per task (for example "Phase 1, task 1.2"), reviewing each pull request before the next.
+
+**Prompt 0 – set up the project rules (once)**
+
+> Read docs/BUILD_PLAN.md. Create or update CLAUDE.md in the repo root with the "Working rules for Claude Code", the "Free-tier guardrails" table and the "Definition of done" from the plan. Then explore the repo and write docs/ARCHITECTURE.md: folder structure, how data is fetched (TanStack Query setup), Supabase tables and RPCs used by the front end, the service worker setup, and the Vite config. Do not change any app code yet. List anything in the plan that does not match the code.
+
+**Prompt for each Phase 0 task**
+
+> We are doing Phase 0, task <0.x> from docs/BUILD_PLAN.md. Follow CLAUDE.md. First write a short plan: files to change, migrations, how you will test it, and the expected change in requests per page load. Wait for my OK. Then implement on a new branch, apply any migration to the staging Supabase project only, and give me a plain-English summary plus the steps for me to test on Android Chrome and iPhone Safari.
+
+**Prompt for each feature in Phases 1 to 3**
+
+> We are building Phase <n>, task <n.x> from docs/BUILD_PLAN.md. Follow CLAUDE.md. Before coding, show me: the database changes (tables, columns, caps, RLS policies, cleanup jobs), the screens for learners, teachers and admins, the feature flag name, and a free-tier estimate at 500 learners compared with the plan's budget table. Wait for my OK. Then build it behind the feature flag (off by default), add RLS tests for learner, teacher and admin, apply migrations to staging only, and list the manual test steps.
+
+**Prompt to release a finished task to production**
+
+> Task <n.x> passed testing on staging. Run scripts/backup.sh against production, apply the migration to production, deploy, and confirm the feature flag is still off. Then show me the request count for the main pages and the database size, so I can update the weekly monitoring numbers.

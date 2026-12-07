@@ -39,3 +39,10 @@ See CAPACITY.md for the free-tier analysis.
 2. Choose **HTML tag** verification and copy only the `content` value.
 3. In Cloudflare → Pages → profjero-edupro → Settings → Variables, add `GOOGLE_SITE_VERIFICATION` (plain text) with that value for Production, then redeploy (push to `main`). The worker adds the tag to every page.
 4. Click **Verify**, then submit `sitemap.xml` under **Sitemaps**. The sitemap updates automatically as courses are published.
+
+## Staging and backups (Phase 0.1)
+
+- **Staging database:** Supabase project `profjero-staging` (ref `ndmrwawsgjwdsrpgrvfd`, eu-west-1, Free plan). It has every migration and test accounts (1 admin, 2 teachers, 10 learners, 1 class `Staging Class`). The account list and password are given to the owner privately, not stored in the repo.
+- **Preview deployments:** Cloudflare Pages *preview* environment variables (`SUPABASE_URL`, `SUPABASE_ANON_KEY`, `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`) point at staging, so every branch other than `main` (e.g. `<branch>.profjero-edupro.pages.dev`) runs against staging. Production variables are unchanged. Preview has no Gemini, VAPID or Cloudinary secrets, so AI, push and uploads are off there. Note: `src/features/intelligence/aiClient.ts` calls the production API worker directly.
+- **Migrations:** apply to staging first, test on the preview URL, then production.
+- **Backups:** before any production migration, the owner runs `SUPABASE_DB_URL='…session pooler string…' scripts/backup.sh production` on their own computer. Files go to `~/profjero-backups` (never into the repo). To restore into a fresh project: `psql "$DB_URL" -f roles.sql`, then `-f schema.sql`, then `-f data.sql`.
