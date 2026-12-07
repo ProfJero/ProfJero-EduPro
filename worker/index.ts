@@ -67,7 +67,12 @@ async function signUpload(req: Request, env: Env) {
   const body = (await req.json().catch(() => ({}))) as { purpose?: Purpose; course_id?: string; size?: number; filename?: string };
   const purpose = body.purpose;
   if (!purpose || !(purpose in FORMATS)) return json({ error: 'Unknown upload purpose' }, 400);
-  if (typeof body.size === 'number' && body.size > MAX_MB[purpose] * 1024 * 1024) return json({ error: `File is too large (max ${MAX_MB[purpose]} MB).` }, 413);
+  // Owner-controlled switch, daily cap and size limits (Platform console → Usage limits).
+  const quota = await asUser<{ allowed: boolean; reason?: string; limits?: Record<string, number | boolean> }>(env, user.token, 'rpc/consume_quota', { method: 'POST', body: JSON.stringify({ p_feature: 'uploads' }) });
+  if (!quota.ok) return json({ error: 'Could not check your upload allowance.' }, 502);
+  if (!quota.data.allowed) return json({ error: quota.data.reason ?? 'Uploads are not available right now.' }, 429);
+  const mb = Number(quota.data.limits?.[`${purpose}_mb`] ?? MAX_MB[purpose]);
+  if (typeof body.size === 'number' && body.size > mb * 1024 * 1024) return json({ error: `File is too large (max ${mb} MB).` }, 413);
 
   let folder: string;
   let type = 'upload';
@@ -102,6 +107,20 @@ async function submissionUrl(req: Request, env: Env) {
   const f = r.data[0];
   const url = await privateDownloadUrl({ cloud: env.CLOUDINARY_CLOUD_NAME!, apiKey: env.CLOUDINARY_API_KEY!, secret: env.CLOUDINARY_API_SECRET!, publicId: f.public_id, resourceType: f.resource_type, format: f.format, type: f.delivery_type, ttlSeconds: 300 });
   return json({ url, expires_in: 300 });
+}
+
+/** Boot failures (the app never started, e.g. old iPhones) reported by public/boot-check.js. */
+async function clientError(req: Request, env: Env) {
+  if (!env.SUPABASE_URL || !env.SUPABASE_ANON_KEY) return new Response(null, { status: 204 });
+  const b = (await req.json().catch(() => ({}))) as { message?: string; url?: string; device?: string; version?: string };
+  const clip = (v: unknown, n: number) => (typeof v === 'string' ? v.slice(0, n) : null);
+  await fetch(`${env.SUPABASE_URL}/rest/v1/rpc/report_client_error`, {
+    method: 'POST',
+    headers: { apikey: env.SUPABASE_ANON_KEY, authorization: `Bearer ${env.SUPABASE_ANON_KEY}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ p_message: clip(b.message, 500) || 'The app did not start', p_path: clip(b.url, 300), p_release: clip(b.version, 40), p_device: clip(b.device, 64),
+      p_user_agent: (req.headers.get('user-agent') ?? '').slice(0, 300), p_source: 'boot' }),
+  }).catch(() => undefined);
+  return new Response(null, { status: 204 });
 }
 
 async function health(env: Env) {
@@ -160,6 +179,7 @@ export default {
       try {
         if (req.method === 'OPTIONS') return new Response(null, { status: 204 });
         if (url.pathname === '/api/health' && req.method === 'GET') return await health(env);
+        if (url.pathname === '/api/client-error' && req.method === 'POST') return await clientError(req, env);
         if (url.pathname === '/api/media/sign' && req.method === 'POST') return await signUpload(req, env);
         if (url.pathname === '/api/media/submission-url' && req.method === 'POST') return await submissionUrl(req, env);
         return json({ error: 'Not found' }, 404);

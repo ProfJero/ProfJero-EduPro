@@ -705,6 +705,20 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"client_errors": {
+                  Row: {
+                    "app_version": string | null,"created_at": string,"device_id": string,"id": number,"message": string,"os_name": string | null,"os_version": string | null,"source": string,"stack": string | null,"url": string | null,"user_agent": string | null,"user_id": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "app_version"?: string | null,"created_at"?: string,"device_id": string,"id"?: never,"message": string,"os_name"?: string | null,"os_version"?: string | null,"source"?: string,"stack"?: string | null,"url"?: string | null,"user_agent"?: string | null,"user_id"?: string | null
+                  }
+                  Update: {
+                    "app_version"?: string | null,"created_at"?: string,"device_id"?: string,"id"?: never,"message"?: string,"os_name"?: string | null,"os_version"?: string | null,"source"?: string,"stack"?: string | null,"url"?: string | null,"user_agent"?: string | null,"user_id"?: string | null
+                  }
+                  Relationships: [
+                    
+                  ]
                 },"contact_messages": {
                   Row: {
                     "created_at": string,"email": string,"id": string,"message": string,"name": string,"status": string,"topic": string
@@ -2063,6 +2077,20 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"usage_counters": {
+                  Row: {
+                    "count": number,"day": string,"metric": string,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "count"?: number,"day"?: string,"metric": string,"user_id": string
+                  }
+                  Update: {
+                    "count"?: number,"day"?: string,"metric"?: string,"user_id"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
                 },"user_badges": {
                   Row: {
                     "awarded_at": string,"badge_code": string,"user_id": string
@@ -2207,8 +2235,14 @@ isOneToOne: false
               "avatar_url": string,"display_name": string,"full_name": string,"group_id": string,"group_name": string,"group_role": string,"is_guest": boolean,"joined_at": string,"last_seen_at": string,"leader_title": string,"section_id": string,"section_name": string,"user_id": string
             }[]
                            },
+"client_health":
+{ Args: { "p_days"?: number }; Returns: Json
+                           },
 "complete_lesson":
 { Args: { "p_lesson": string }; Returns: Json
+                           },
+"consume_quota":
+{ Args: { "p_feature": string }; Returns: Json
                            },
 "course_analytics":
 { Args: { "p_course": string }; Returns: Json
@@ -2383,7 +2417,7 @@ isOneToOne: false
 { Args: { "p_course": string,"p_ids": (string)[] }; Returns: undefined
                            },
 "report_client_error":
-{ Args: { "p_message": string,"p_path"?: string,"p_release"?: string,"p_stack"?: string }; Returns: undefined
+{ Args: { "p_device"?: string,"p_message": string,"p_path"?: string,"p_release"?: string,"p_source"?: string,"p_stack"?: string,"p_user_agent"?: string }; Returns: undefined
                            },
 "respond_class_invitation":
 { Args: { "p_accept": boolean,"p_invitation": string }; Returns: string
@@ -2471,6 +2505,9 @@ isOneToOne: false
                            },
 "touch_lesson":
 { Args: { "p_lesson": string }; Returns: undefined
+                           },
+"usage_overview":
+{ Args: Record<PropertyKey, never>; Returns: Json
                            },
 "verify_certificate":
 { Args: { "p_serial": string }; Returns: Json

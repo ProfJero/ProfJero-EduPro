@@ -8,7 +8,8 @@ export function reportError(err: unknown, path = typeof location !== 'undefined'
   if (sent >= 5) return;
   sent++;
   const e = err instanceof Error ? err : new Error(String(err));
-  void supabase.rpc('report_client_error', { p_message: `${e.name}: ${e.message}`.slice(0, 500), p_stack: (e.stack ?? '').slice(0, 4000), p_path: path.slice(0, 300), p_release: import.meta.env.VITE_RELEASE ?? null });
+  void supabase.rpc('report_client_error', { p_message: `${e.name}: ${e.message}`.slice(0, 500), p_stack: (e.stack ?? '').slice(0, 1000), p_path: path.slice(0, 300),
+    p_release: APP_VERSION, p_device: deviceId() });
 }
 if (typeof window !== 'undefined') {
   window.addEventListener('error', (e) => { if (e.error) reportError(e.error); });
@@ -16,6 +17,16 @@ if (typeof window !== 'undefined') {
 }
 
 /** Catches render errors so one broken page never blanks the whole app. */
+/** Anonymous per-device id (only used to rate-limit error reports). */
+export function deviceId() {
+  try {
+    let id = localStorage.getItem('pje:device');
+    if (!id) { id = crypto.randomUUID(); localStorage.setItem('pje:device', id); }
+    return id;
+  } catch { return 'no-storage-device'; }
+}
+export const APP_VERSION = (import.meta.env.VITE_RELEASE as string | undefined) ?? 'dev';
+
 export class ErrorBoundary extends Component<{ children: ReactNode; resetKey?: string }, { error: Error | null }> {
   state = { error: null as Error | null };
   static getDerivedStateFromError(error: Error) { return { error }; }

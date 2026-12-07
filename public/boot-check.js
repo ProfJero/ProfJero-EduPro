@@ -29,6 +29,7 @@
       '<button type="button" id="pje-reload" style="font:inherit;font-weight:700;color:#fff;background:#1554d6;border:0;border-radius:12px;padding:12px 28px">Reload</button>' +
       '<p style="margin:20px 0 0;color:#94a3b8;font-size:12px" id="pje-err"></p></div>';
     document.body.appendChild(box);
+    report();
     var err = document.getElementById('pje-err');
     if (err) err.appendChild(document.createTextNode(errors.length ? 'Details: ' + errors.join(' · ') : ''));
     document.getElementById('pje-reload').onclick = function () {
@@ -38,6 +39,15 @@
       } catch (err) { void err; }
       setTimeout(function () { location.reload(); }, 300);
     };
+  }
+  function report() {
+    try {
+      var dev = null;
+      try { dev = localStorage.getItem('pje:device'); } catch (e1) { void e1; dev = null; }
+      var body = JSON.stringify({ message: 'Boot failed: ' + (errors.length ? errors.join(' | ') : 'app did not start in 8s'), url: location.pathname, device: dev });
+      if (navigator.sendBeacon) navigator.sendBeacon('/api/client-error', new Blob([body], { type: 'application/json' }));
+      else { var x = new XMLHttpRequest(); x.open('POST', '/api/client-error'); x.setRequestHeader('Content-Type', 'application/json'); x.send(body); }
+    } catch (e2) { void e2; }
   }
   setTimeout(show, 8000);
 })();

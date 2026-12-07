@@ -13,7 +13,7 @@ const MODEL = 'gemini-3.5-flash-lite';
 const DEFAULT_BASE = 'https://generativelanguage.googleapis.com/v1beta/openai/';
 
 type Item = { id: string; code: string | null; title: string; kind: string; description: string | null; grade_level: string | null; framework: string; path: string | null };
-type Allowance = { allowed: boolean; reason?: string; remaining: number | null; limit: number | null; is_teacher?: boolean };
+type Allowance = { allowed: boolean; reason?: string; remaining: number | null; limit: number | null; is_teacher?: boolean; max_message_chars?: number; max_output_tokens?: number };
 
 export const aiReady = (env: Env) => Boolean(env.GEMINI_API_KEY && env.SUPABASE_URL);
 
@@ -78,10 +78,12 @@ export async function chat(req: Request, env: Env, user: User) {
   if (!aiReady(env)) return json({ error: 'The AI Companion is not configured on this server yet.' }, 503);
   const b = await body<{ conversation_id?: string; message?: string; mode?: string; lesson_id?: string; subject?: string; grade?: string }>(req);
   const message = (b.message ?? '').trim();
-  if (!message || message.length > 4000) return json({ error: 'Write a message (up to 4000 characters).' }, 400);
+  if (!message || message.length > 20000) return json({ error: 'Write a message (up to 4000 characters).' }, 400);
   if (b.conversation_id && !UUID.test(b.conversation_id)) return json({ error: 'Invalid conversation' }, 400);
   if (b.lesson_id && !UUID.test(b.lesson_id)) return json({ error: 'Invalid lesson' }, 400);
   const allowance = await consume(env, user);
+  const maxChars = allowance.max_message_chars ?? 4000; // set by the owner in Usage limits
+  if (message.length > maxChars) return json({ error: `Write a message of up to ${maxChars} characters.` }, 400);
 
   // Conversation + history (RLS: only the owner can read or write it).
   let convId = b.conversation_id;
@@ -130,7 +132,7 @@ export async function chat(req: Request, env: Env, user: User) {
       await send({ type: 'meta', conversation_id: convId, remaining: allowance.remaining, citations });
       const stream = await client(env).chat.completions.create({
         model: MODEL,
-        max_tokens: 8000,
+        max_tokens: allowance.max_output_tokens ?? 8000,
         messages,
         stream: true,
       });
@@ -225,7 +227,7 @@ export async function studio(req: Request, env: Env, user: User) {
 
   const completion = await client(env).chat.completions.create({
     model: MODEL,
-    max_tokens: 16000,
+    max_tokens: (allowance.max_output_tokens ?? 8000) * 2,
     response_format: { type: 'json_object' },
     messages: [
       { role: 'system', content: 'You are an experienced Ghanaian teacher-trainer who writes high-quality, curriculum-aligned teaching resources for the GES/NaCCA Standards-Based Curriculum and the Common Core Programme. Write in clear British English with Ghanaian context and examples. Be accurate; never invent official curriculum codes.' },

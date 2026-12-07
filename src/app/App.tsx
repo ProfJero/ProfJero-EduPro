@@ -150,6 +150,8 @@ const MathLab = L(() => import('@/features/lab/math/MathLab'), 'MathLab');
 const AdminCurriculum = L(() => import('@/features/administration/AdminCurriculum'), 'AdminCurriculum');
 const AdminArena = L(() => import('@/features/administration/AdminArena'), 'AdminArena');
 const AdminIntegrations = L(() => import('@/features/administration/AdminIntegrations'), 'AdminIntegrations');
+const AdminHealth = L(() => import('@/features/administration/AdminHealth'), 'AdminHealth');
+const AdminLimits = L(() => import('@/features/administration/AdminLimits'), 'AdminLimits');
 const AdminOccasions = L(() => import('@/features/occasions/AdminOccasions'), 'AdminOccasions');
 const AdminFeedback = L(() => import('@/features/feedback/Feedback'), 'AdminFeedback');
 const AdminFeedbackForm = L(() => import('@/features/feedback/Feedback'), 'AdminFeedbackForm');
@@ -309,6 +311,8 @@ export function App() {
                     <Route path="support" element={<AdminSupport />} />
                     <Route path="feedback" element={<AdminFeedback />} />
                     <Route path="occasions" element={<AdminOccasions />} />
+                    <Route path="limits" element={<AdminLimits />} />
+                    <Route path="health" element={<AdminHealth />} />
                     <Route path="feedback/:formId" element={<AdminFeedbackForm />} />
                     <Route path="inbox" element={<AdminInbox />} />
                     <Route path="audit" element={<AdminAudit />} />

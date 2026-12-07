@@ -7,7 +7,7 @@ import {
   ClipboardList, Code2, Compass, CreditCard, FileStack, FlaskConical, FolderOpen, Gauge, GraduationCap, Home, Inbox, LayoutDashboard, Library,
   LifeBuoy, LogOut, Megaphone, Menu as MenuIcon, MessagesSquare, Moon, Presentation, ScrollText, Search, Settings, ShieldCheck, Sigma, Sparkles,
   Sun, Swords, Table2, Tags, TrendingUp, UserCog, Users, UsersRound, Video, Wand2, WifiLow, X, CalendarCheck, BookText, Plug,
-  MessageSquareHeart, PartyPopper,
+  MessageSquareHeart, PartyPopper, SlidersHorizontal, HeartPulse,
 } from 'lucide-react';
 import { Logo, LogoMark } from '@/components/brand/Logo';
 import { Avatar, Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger } from '@/components/ui';
@@ -127,6 +127,8 @@ function navFor(ws: Workspace): NavGroup[] {
         { items: [
           { to: '/admin', label: 'Owner dashboard', icon: LayoutDashboard, end: true, mobile: true },
           { to: '/admin/monitor', label: 'System monitor', icon: Gauge, mobile: true },
+          { to: '/admin/health', label: 'Health (errors)', icon: HeartPulse },
+          { to: '/admin/limits', label: 'Usage limits & switches', icon: SlidersHorizontal, mobile: true },
         ] },
         { label: 'Business', items: [
           { to: '/admin/subscriptions', label: 'Plans, prices & subscriptions', icon: CreditCard, mobile: true },

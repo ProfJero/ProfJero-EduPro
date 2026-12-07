@@ -4,6 +4,9 @@ import tailwindcss from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
 import { fileURLToPath, URL } from 'node:url';
 
+// App version reported with errors: the Cloudflare Pages commit, or the local build time.
+process.env.VITE_RELEASE ??= (process.env.CF_PAGES_COMMIT_SHA ?? '').slice(0, 7) || `local-${new Date().toISOString().slice(0, 10)}`;
+
 export default defineConfig({
   plugins: [
     react(),

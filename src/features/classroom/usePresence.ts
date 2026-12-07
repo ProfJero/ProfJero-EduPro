@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/features/authentication/AuthProvider';
+import { usePublicSettings } from '@/features/administration/settings';
 
 export type RoomType = 'course' | 'class' | 'session' | 'group' | 'space';
 export type PresenceMember = { user_id: string; name: string; avatar_url: string | null; role: 'teacher' | 'learner'; hand: boolean; hand_at?: string; where?: string };
@@ -18,7 +19,10 @@ export function useClassPresence(type: RoomType, roomId: string | undefined, opt
   const [status, setStatus] = useState<'connecting' | 'live' | 'offline'>('connecting');
   const chRef = useRef<RealtimeChannel | null>(null);
   const meRef = useRef<PresenceMember | null>(null);
-  const enabled = opts.enabled !== false;
+  const settings = usePublicSettings();
+  // The owner can switch presence off (Platform console → Usage limits) to save Realtime quota.
+  const presenceOn = (settings.data?.['limits.presence'] as { enabled?: boolean } | undefined)?.enabled !== false;
+  const enabled = opts.enabled !== false && presenceOn;
 
   useEffect(() => {
     if (!user || !roomId || !enabled) return;
