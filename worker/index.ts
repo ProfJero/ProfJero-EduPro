@@ -170,6 +170,17 @@ function securityHeaders(res: Response, env: Env, isHtml: boolean): Response {
   return new Response(res.body, { status: res.status, statusText: res.statusText, headers: h });
 }
 
+// First path segments the app handles (src/app/App.tsx). Anything else is a 404.
+const APP_ROOTS = new Set(['', 'courses', 'about', 'for-schools', 'for-educators', 'pricing', 'contact', 'privacy', 'terms', 'accessibility', 'verify', 'suspended',
+  'join', 'lab', 'login', 'register', 'check-email', 'forgot-password', 'reset-password', 'auth', 'onboarding', 'certificates', 'dashboard', 'notifications',
+  'settings', 'support', 'schools', 'invitations', 'teach', 'discussions', 'curriculum', 'calendar', 'connect', 'ai', 'arena', 'feedback', 'learn', 'school', 'admin', 'index.html']);
+function knownPath(path: string) {
+  const first = path.split('/')[1] ?? '';
+  if (/^google[0-9a-f]+(\.html)?$/.test(first)) return true; // Search Console verification file
+  if (/\.[a-z0-9]{2,5}$/i.test(path) && first !== 'index.html') return true; // real files (e.g. Google verification) are served as they are
+  return APP_ROOTS.has(first);
+}
+
 export default {
   async fetch(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknown>): void }): Promise<Response> {
     const url = new URL(req.url);
@@ -192,6 +203,11 @@ export default {
     if (req.method === 'GET' && url.pathname === '/sitemap.xml') return sitemap(env, url.origin);
     let res = await env.ASSETS.fetch(req);
     const isHtml = (res.headers.get('content-type') ?? '').includes('text/html');
+    // Unknown pages get a real 404 status (no "soft 404" in Google Search Console). The app shell
+    // is still sent, so the page shows ProfJero Edu's own "Page not found" screen.
+    if (isHtml && res.status === 200 && !knownPath(url.pathname)) {
+      res = new Response(res.body, { status: 404, headers: res.headers });
+    }
     if (isHtml && req.method === 'GET') { try { res = await withSeo(res, url, env); } catch (e) { console.error('seo', e); } }
     const out = securityHeaders(res, env, isHtml);
     if (url.pathname.startsWith('/assets/')) out.headers.set('cache-control', 'public, max-age=31536000, immutable');
