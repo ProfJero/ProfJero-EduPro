@@ -19,6 +19,7 @@ type AuthState = {
   isAdmin: boolean;
 };
 const Ctx = createContext<AuthState | null>(null);
+type BootBundle = { profile?: Profile | null; settings?: Record<string, unknown>; unread?: number; courses?: unknown[]; classes?: unknown[] };
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const qc = useQueryClient();
@@ -38,16 +39,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [qc]);
 
   const uid = session?.user.id;
-  const profileQ = useQuery({
-    queryKey: ['profile', uid],
-    enabled: Boolean(uid),
-    queryFn: async () => unwrap(await supabase.from('profiles').select('*').eq('id', uid!).maybeSingle()),
-  });
   const contextQ = useQuery({
     queryKey: ['my-context', uid],
     enabled: Boolean(uid),
-    queryFn: async () => unwrap(await supabase.rpc('my_context')) as unknown as MyContext,
-    staleTime: 60_000,
+    staleTime: 10 * 60_000,
+    queryFn: async () => {
+      const ctx = unwrap(await supabase.rpc('my_context')) as unknown as MyContext & BootBundle;
+      // Phase 0.4 boot bundle: one request fills the caches these pages would otherwise fetch separately.
+      if (ctx.profile !== undefined) qc.setQueryData(['profile', uid], ctx.profile);
+      if (ctx.settings) qc.setQueryData(['public-settings'], ctx.settings);
+      if (typeof ctx.unread === 'number') qc.setQueryData(['notifications', 'unread', uid], ctx.unread);
+      if (ctx.courses) qc.setQueryData(['my-courses', uid], ctx.courses);
+      if (ctx.classes) qc.setQueryData(['my-classes', uid], ctx.classes);
+      return ctx;
+    },
+  });
+  // Filled by my_context above; only fetched on its own after an explicit invalidation.
+  const profileQ = useQuery({
+    queryKey: ['profile', uid],
+    enabled: Boolean(uid) && contextQ.isSuccess,
+    queryFn: async () => unwrap(await supabase.from('profiles').select('*').eq('id', uid!).maybeSingle()),
   });
 
   useEffect(() => { setUserTimezone(profileQ.data?.timezone); }, [profileQ.data?.timezone]);
@@ -82,7 +93,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return {
       session,
       user: session?.user ?? null,
-      initialising: initialising || (Boolean(uid) && (profileQ.isLoading || contextQ.isLoading)),
+      initialising: initialising || (Boolean(uid) && (contextQ.isLoading || profileQ.isLoading)),
       profile: profileQ.data,
       context: ctx,
       workspaces: deriveWorkspaces(ctx),

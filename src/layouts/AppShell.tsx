@@ -388,25 +388,32 @@ function TopBar({ onMenu, onSearch }: { onMenu: () => void; onSearch: () => void
 }
 
 function NotificationBell() {
-  const { user } = useAuth();
+  const { user, context } = useAuth();
   const { lowData } = usePrefs();
   const qc = useQueryClient();
   const uid = user?.id;
+  const [live, setLive] = useState(false);
   const { data: count = 0 } = useQuery({
     queryKey: ['notifications', 'unread', uid],
-    enabled: Boolean(uid),
+    // The first value comes with my_context; afterwards Realtime keeps it current.
+    enabled: Boolean(uid && context),
     queryFn: async () => {
       const { count } = await supabase.from('notifications').select('id', { count: 'exact', head: true }).is('read_at', null);
       return count ?? 0;
     },
-    refetchInterval: lowData ? false : 120_000,
+    // Fallback only: poll every 3 minutes while the tab is visible and Realtime is not connected.
+    refetchInterval: live ? false : 180_000,
+    refetchIntervalInBackground: false,
   });
   useEffect(() => {
     if (!uid || lowData) return;
     const ch = supabase.channel(`notif-${uid}`)
-      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'notifications', filter: `user_id=eq.${uid}` }, () => void qc.invalidateQueries({ queryKey: ['notifications'] }))
-      .subscribe();
-    return () => void supabase.removeChannel(ch);
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'notifications', filter: `user_id=eq.${uid}` }, () => {
+        qc.setQueryData<number>(['notifications', 'unread', uid], (c) => (c ?? 0) + 1);
+        void qc.invalidateQueries({ queryKey: ['notifications', 'list'] });
+      })
+      .subscribe((status) => setLive(status === 'SUBSCRIBED'));
+    return () => { setLive(false); void supabase.removeChannel(ch); };
   }, [uid, qc, lowData]);
   return (
     <Link to="/notifications" className="relative rounded-full p-2 text-ink-600 hover:bg-ink-100" aria-label={`Notifications${count ? `, ${count} unread` : ''}`}>

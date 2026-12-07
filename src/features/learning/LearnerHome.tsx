@@ -1,9 +1,9 @@
 import { Link } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { fetchLearnerWork } from './learnerWork';
 import { ArrowRight, Award, BookOpen, Building2, CalendarClock, ClipboardCheck, ClipboardList, Compass, Flame, MailOpen, MessageSquareText, PlayCircle } from 'lucide-react';
 import { Alert, Badge, ButtonLink, Card, CardBody, CardHeader, EmptyState, LoadingBlock, ProgressBar, Section, StatCard } from '@/components/ui';
 import { useAuth } from '@/features/authentication/AuthProvider';
-import { supabase, unwrap } from '@/lib/supabase';
 import { dayLabel, fmtDateTime, fromNow } from '@/lib/dates';
 import { pct } from '@/lib/utils';
 import { useMyCourses, useUpcomingSessions } from './queries';
@@ -23,10 +23,11 @@ export function LearnerHome() {
   const sessions = useUpcomingSessions({ days: 7 });
   const assignments = useMyAssignments();
   const assessments = useMyAssessments();
+  const qc = useQueryClient();
   const activity = useQuery({
     queryKey: ['activity-14', user?.id],
     enabled: Boolean(user),
-    queryFn: async () => unwrap(await supabase.from('learning_activity').select('created_at, kind').eq('user_id', user!.id).gte('created_at', new Date(Date.now() - 14 * 86400_000).toISOString())),
+    queryFn: async () => (await fetchLearnerWork(qc, user!.id)).activity,
   });
 
   const active = (courses.data ?? []).filter((c) => c.status === 'active');

@@ -1,5 +1,5 @@
-import { useQuery } from '@tanstack/react-query';
-import { supabase, unwrap } from '@/lib/supabase';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { fetchLearnerWork } from '@/features/learning/learnerWork';
 import { useAuth } from '@/features/authentication/AuthProvider';
 
 export type AssignmentRow = {
@@ -13,22 +13,11 @@ export const ASSIGNMENT_SELECT = 'id, title, instructions, due_at, allow_late, m
 
 export function useMyAssignments() {
   const { user } = useAuth();
+  const qc = useQueryClient();
   return useQuery({
     queryKey: ['my-assignments', user?.id],
     enabled: Boolean(user),
-    queryFn: async () => {
-      const [a, s] = await Promise.all([
-        supabase.from('assignments').select(ASSIGNMENT_SELECT).eq('status', 'published').order('due_at', { ascending: true, nullsFirst: false }),
-        supabase.from('assignment_submissions').select('id, assignment_id, status, text_response, link_url, submitted_at, is_late, revision, updated_at').eq('user_id', user!.id),
-      ]);
-      const assignments = (unwrap(a) as unknown as AssignmentRow[]).filter((x) => x.created_by !== user!.id);
-      const subs = unwrap(s) as SubmissionRow[];
-      const g = subs.length ? unwrap(await supabase.from('submission_grades').select('submission_id, score, feedback, rubric_scores, graded_at').in('submission_id', subs.map((x) => x.id))) as GradeRow[] : [];
-      return assignments.map((x) => {
-        const sub = subs.find((y) => y.assignment_id === x.id) ?? null;
-        return { ...x, submission: sub, grade: sub ? g.find((y) => y.submission_id === sub.id) ?? null : null };
-      });
-    },
+    queryFn: async () => (await fetchLearnerWork(qc, user!.id)).assignments as (AssignmentRow & { submission: SubmissionRow | null; grade: GradeRow | null })[],
   });
 }
 export type MyAssignment = NonNullable<ReturnType<typeof useMyAssignments>['data']>[number];

@@ -16,7 +16,7 @@ import { PrefsSync } from '@/features/preferences/PrefsSync';
 
 const queryClient = new QueryClient({
   defaultOptions: {
-    queries: { staleTime: 30_000, retry: (n, e) => n < 2 && !/permission|not found|Not allowed/i.test(String((e as Error)?.message)), refetchOnWindowFocus: false },
+    queries: { staleTime: 10 * 60_000, gcTime: 30 * 60_000, retry: (n, e) => n < 2 && !/permission|not found|Not allowed/i.test(String((e as Error)?.message)), refetchOnWindowFocus: false },
     mutations: { retry: 0 },
   },
 });

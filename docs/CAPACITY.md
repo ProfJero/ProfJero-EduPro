@@ -22,3 +22,18 @@ Lessons and the app shell are cached offline by the service worker; notification
 
 ## When to upgrade
 Upgrade Supabase to Pro (paid) when the System monitor shows the database above ~70% of 500 MB, or regularly > 150 simultaneous users. Nothing in the code changes.
+
+## Phase 0.4 request counts (7 Dec 2026)
+
+Requests to Supabase on a full page load for a signed-in learner (local measurement, Playwright, before → after):
+
+| Page | Before | After | What changed |
+|---|---|---|---|
+| Home (`/learn`) | 12 | 3–4 | `my_context` boot bundle (profile, settings, unread count, courses, classes); `learner_work` bundles assignments, submissions, grades, assessments, attempts, results and activity |
+| Classes | 6 | 2 | boot bundle; live sessions no longer polled every minute |
+| My learning | 5 | 1 | courses come with `my_context` |
+| Assessments | 7 | 2 | `learner_work` |
+| Calendar | 5 | 2 | boot bundle |
+| **Total for the 5 pages** | **47** | **14** | about 70% fewer |
+
+Moving between pages inside the app costs even less: data stays fresh for 10 minutes (2 minutes for live sessions), the notification bell uses the existing Realtime connection (3-minute visible-tab polling only if Realtime is down), and test answers are saved in batches (`save_answers`) instead of one request per answer.

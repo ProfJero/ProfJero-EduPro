@@ -2286,6 +2286,9 @@ isOneToOne: false
 "join_study_group":
 { Args: { "p_group": string,"p_user"?: string }; Returns: undefined
                            },
+"learner_work":
+{ Args: Record<PropertyKey, never>; Returns: Json
+                           },
 "mark_all_notifications_read":
 { Args: Record<PropertyKey, never>; Returns: number
                            },
@@ -2413,6 +2416,9 @@ isOneToOne: false
                            },
 "save_answer":
 { Args: { "p_attempt": string,"p_question": string,"p_response": Json }; Returns: string
+                           },
+"save_answers":
+{ Args: { "p_answers": Json,"p_attempt": string }; Returns: string
                            },
 "save_lesson_content":
 { Args: { "p_blocks": Json,"p_lesson": string,"p_revision_note"?: string,"p_summary": string,"p_title": string }; Returns: string

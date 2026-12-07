@@ -35,7 +35,7 @@
       // Clear a possibly broken offline cache, then reload.
       try {
         if (window.caches && caches.keys) caches.keys().then(function (ks) { for (var i = 0; i < ks.length; i++) caches['delete'](ks[i]); });
-      } catch (e) { /* ignore */ }
+      } catch (err) { void err; }
       setTimeout(function () { location.reload(); }, 300);
     };
   }

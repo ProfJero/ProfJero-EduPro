@@ -8,10 +8,10 @@ export type MyCourse = {
 };
 
 export function useMyCourses() {
-  const { user } = useAuth();
+  const { user, context } = useAuth();
   return useQuery({
     queryKey: ['my-courses', user?.id],
-    enabled: Boolean(user),
+    enabled: Boolean(user && context),
     queryFn: async () => unwrap(await supabase.from('course_enrolments')
       .select('id, course_id, status, progress_pct, source, last_lesson_id, last_activity_at, enrolled_at, completed_at, course:courses(id, slug, title, short_description, cover_url, level, estimated_hours, is_premium, subject, category:categories(name, slug, icon))')
       .eq('user_id', user!.id).order('last_activity_at', { ascending: false, nullsFirst: false })) as unknown as MyCourse[],
@@ -29,10 +29,10 @@ export function useLessonProgress(courseId?: string) {
 
 export type MyClass = { class_id: string; cls: { id: string; name: string; stream: string | null; level: string | null; color: string; school: { name: string } | null } | null };
 export function useMyClasses() {
-  const { user } = useAuth();
+  const { user, context } = useAuth();
   return useQuery({
     queryKey: ['my-classes', user?.id],
-    enabled: Boolean(user),
+    enabled: Boolean(user && context),
     queryFn: async () => unwrap(await supabase.from('class_enrolments').select('class_id, cls:school_classes(id, name, stream, level, color, school:schools(name))').eq('user_id', user!.id).eq('status', 'active')) as unknown as MyClass[],
   });
 }
@@ -59,7 +59,8 @@ export function useUpcomingSessions(opts: { days?: number; courseId?: string; cl
       if (classId) q = q.eq('class_id', classId);
       return unwrap(await q.limit(100)) as unknown as LiveSessionRow[];
     },
-    refetchInterval: 60_000,
+    // No polling: "live now" is worked out from the clock on the device.
+    staleTime: 2 * 60_000,
   });
 }
 

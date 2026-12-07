@@ -6,6 +6,7 @@ import { Alert, Badge, Button, Card, CardBody, ConfirmDialog, EmptyState, Input,
 import { supabase, unwrap } from '@/lib/supabase';
 import { cn, errorMessage } from '@/lib/utils';
 import { fmtDateTime } from '@/lib/dates';
+import { env } from '@/lib/env';
 
 export type AttemptQuestion = {
   id: string; type: string; prompt: string; marks: number; options: { id: string; label: string }[];
@@ -47,37 +48,89 @@ function TakeAttempt({ payload }: { payload: AttemptPayload }) {
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [confirm, setConfirm] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const timers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
   const pending = useRef<Record<string, Record<string, unknown>>>({});
   const skew = useMemo(() => new Date(payload.server_now).getTime() - Date.now(), [payload.server_now]);
   const deadline = attempt.deadline_at ? new Date(attempt.deadline_at).getTime() : null;
   const [left, setLeft] = useState<number | null>(deadline ? deadline - (Date.now() + skew) : null);
 
-  const flush = useCallback(async (qid: string) => {
-    const resp = pending.current[qid];
-    if (!resp) return;
-    delete pending.current[qid];
+  // Phase 0.4: answers are kept on the phone and sent in batches — every 5 changed answers,
+  // on question change, when the page is hidden and on submit. The server timer stays in charge.
+  const storeKey = `pje:attempt:${attempt.id}`;
+  const token = useRef<string | null>(null);
+  const sending = useRef<Promise<void> | null>(null);
+  const persist = () => { try { localStorage.setItem(storeKey, JSON.stringify(pending.current)); } catch { /* storage full or blocked */ } };
+
+  const flushAll = useCallback(async (): Promise<void> => {
+    if (sending.current) await sending.current;
+    const batch = pending.current;
+    if (!Object.keys(batch).length) return;
+    pending.current = {};
     setSaveState('saving');
-    const { error } = await supabase.rpc('save_answer', { p_attempt: attempt.id, p_question: qid, p_response: resp as never });
-    if (error) {
-      setSaveState('error');
-      if (/submitted|Time is up/i.test(error.message)) {
-        toast.info('Attempt submitted', error.message);
-        void qc.invalidateQueries({ queryKey: ['attempt', attempt.id] });
-      } else pending.current[qid] = resp; // keep for retry
-    } else setSaveState('saved');
+    sending.current = (async () => {
+      const { error } = await supabase.rpc('save_answers', { p_attempt: attempt.id, p_answers: batch as never });
+      if (error) {
+        setSaveState('error');
+        if (/submitted|Time is up/i.test(error.message)) {
+          toast.info('Attempt submitted', error.message);
+          try { localStorage.removeItem(storeKey); } catch { /* ignore */ }
+          void qc.invalidateQueries({ queryKey: ['attempt', attempt.id] });
+        } else {
+          pending.current = { ...batch, ...pending.current }; // keep for the next try
+          persist();
+        }
+      } else {
+        setSaveState('saved');
+        persist();
+      }
+    })();
+    await sending.current;
+    sending.current = null;
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [attempt.id, qc, toast]);
 
   const setAnswer = (qid: string, resp: Record<string, unknown>) => {
     setAnswers((a) => ({ ...a, [qid]: resp }));
     pending.current[qid] = resp;
-    clearTimeout(timers.current[qid]);
-    timers.current[qid] = setTimeout(() => void flush(qid), 700);
+    persist();
+    setSaveState('idle');
+    if (Object.keys(pending.current).length >= 5) void flushAll();
   };
-  const flushAll = async () => {
-    Object.values(timers.current).forEach(clearTimeout);
-    await Promise.all(Object.keys(pending.current).map((k) => flush(k)));
-  };
+
+  // Restore answers that were not sent (e.g. the phone lost signal or the tab closed).
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(storeKey) ?? '{}') as Record<string, Record<string, unknown>>;
+      const ids = new Set(questions.map((qq) => qq.id));
+      const keep = Object.fromEntries(Object.entries(saved).filter(([k]) => ids.has(k)));
+      if (Object.keys(keep).length) {
+        pending.current = { ...keep, ...pending.current };
+        setAnswers((a) => ({ ...a, ...keep }));
+        void flushAll();
+      }
+    } catch { /* ignore */ }
+    void supabase.auth.getSession().then(({ data }) => { token.current = data.session?.access_token ?? null; });
+    const { data: sub } = supabase.auth.onAuthStateChange((_e, sess) => { token.current = sess?.access_token ?? null; });
+    // Send when the learner switches app or locks the phone; keepalive survives the page closing.
+    const onHide = () => {
+      if (document.visibilityState === 'hidden') void flushAll();
+    };
+    const onPageHide = () => {
+      const batch = pending.current;
+      if (!Object.keys(batch).length || !token.current) return;
+      try {
+        void fetch(`${env.supabaseUrl}/rest/v1/rpc/save_answers`, {
+          method: 'POST', keepalive: true,
+          headers: { apikey: env.supabaseAnonKey, authorization: `Bearer ${token.current}`, 'content-type': 'application/json' },
+          body: JSON.stringify({ p_attempt: attempt.id, p_answers: batch }),
+        });
+      } catch { /* the local copy is restored next time */ }
+    };
+    const safety = setInterval(() => { if (Object.keys(pending.current).length) void flushAll(); }, 60_000);
+    document.addEventListener('visibilitychange', onHide);
+    window.addEventListener('pagehide', onPageHide);
+    return () => { clearInterval(safety); sub.subscription.unsubscribe(); document.removeEventListener('visibilitychange', onHide); window.removeEventListener('pagehide', onPageHide); };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [attempt.id]);
 
   const submit = useCallback(async () => {
     setSubmitting(true);
@@ -86,6 +139,7 @@ function TakeAttempt({ payload }: { payload: AttemptPayload }) {
     setSubmitting(false);
     setConfirm(false);
     if (error) return toast.error('Submission failed', errorMessage(error));
+    try { localStorage.removeItem(storeKey); } catch { /* ignore */ }
     toast.success('Submitted', 'Your answers have been submitted.');
     void qc.invalidateQueries({ queryKey: ['attempt', attempt.id] });
     void qc.invalidateQueries({ queryKey: ['my-assessments'] });
@@ -108,7 +162,7 @@ function TakeAttempt({ payload }: { payload: AttemptPayload }) {
 
   useEffect(() => {
     const warn = (e: BeforeUnloadEvent) => {
-      if (Object.keys(pending.current).length) e.preventDefault();
+      if (Object.keys(pending.current).length && !navigator.onLine) e.preventDefault();
     };
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
