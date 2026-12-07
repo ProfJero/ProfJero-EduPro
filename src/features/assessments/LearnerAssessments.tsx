@@ -23,6 +23,7 @@ export function LearnerAssessments() {
         { key: 'k', header: 'Type', cell: (r) => <Badge>{r.kind}</Badge> },
         { key: 'w', header: 'Closes', cell: (r) => r.closes_at ? fmtDateTime(r.closes_at) : '—' },
         { key: 'a', header: 'Attempts', cell: (r) => `${r.attempts.length}/${r.max_attempts}` },
+        { key: 'r', header: 'My results', cell: (r) => { const t = r.best?.attempt_id ?? r.attempts.find((x) => x.status !== 'in_progress')?.id; return t ? <Link to={`/learn/assessments/attempt/${t}`} className="font-semibold text-brand-700 hover:underline">My results</Link> : <span className="text-ink-400">—</span>; } },
         { key: 's', header: 'Best', cell: (r) => r.best ? <Badge tone={r.best.passed ? 'green' : r.best.pending_manual ? 'brand' : 'amber'}>{r.best.pending_manual ? 'Marking' : `${Math.round(Number(r.best.percentage))}%`}</Badge> : r.open ? <Badge tone="brand">In progress</Badge> : <span className="text-ink-400">—</span> },
       ]} />
   );

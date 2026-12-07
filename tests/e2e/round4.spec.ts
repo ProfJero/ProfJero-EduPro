@@ -92,11 +92,12 @@ test('owner asks for feedback; a learner answers from the notification', async (
 test('festive designs, install help and SEO endpoints', async ({ browser, request }) => {
   const { page: o, ctx: oc } = await asUser(browser, 'owner@profjero.test');
   await o.goto('/admin/occasions');
-  await o.locator('li').filter({ hasText: 'Christmas season' }).getByRole('button', { name: 'Preview' }).click();
+  // Independence Day is never "today" in December, so the preview always differs from what is live.
+  await o.locator('li').filter({ hasText: 'Independence Day' }).getByRole('button', { name: 'Preview' }).click();
   await expect(o.getByTestId('occasion-garland')).toBeVisible();
-  await expect(o.locator('html')).toHaveAttribute('data-occasion', 'christmas');
+  await expect(o.locator('html')).toHaveAttribute('data-occasion', 'independence');
   await o.getByRole('button', { name: 'Stop preview' }).click();
-  await expect(o.getByTestId('occasion-garland')).toHaveCount(0);
+  await expect(o.locator('html')).not.toHaveAttribute('data-occasion', 'independence');
   await oc.close();
 
   const robots = await request.get('/robots.txt');

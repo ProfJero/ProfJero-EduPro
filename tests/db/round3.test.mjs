@@ -138,9 +138,9 @@ test('owner console: stats, on-demand monitor, housekeeping and error reports ar
   denied(await member.rpc('owner_daily_stats', { p_days: 7 }));
   assert.ifError((await mk().rpc('report_client_error', { p_message: 'TypeError: test', p_path: '/ai' })).error, 'anyone can report a crash');
   assert.ifError((await member.rpc('report_client_error', { p_message: 'TypeError: test', p_path: '/ai' })).error);
-  const errs = await owner.from('app_errors').select('message, count').eq('message', 'TypeError: test');
-  assert.equal(errs.data[0].count, 2, 'deduplicated per day');
-  assert.equal((await member.from('app_errors').select('message')).data.length, 0, 'only the owner reads errors');
+  const errs = await owner.from('client_errors').select('message').eq('message', 'TypeError: test');
+  assert.equal(errs.data.length, 2, 'both reports stored (per-device hourly cap not reached)');
+  assert.equal((await member.from('client_errors').select('message')).data.length, 0, 'only the owner reads errors');
   assert.ifError((await owner.from('plans').update({ price_amount: 25, billing_period: 'month' }).eq('code', 'edupro_individual')).error);
   denied(await member.from('plans').update({ price_amount: 0 }).eq('code', 'edupro_individual').select().single(), 'learners cannot change prices');
 });

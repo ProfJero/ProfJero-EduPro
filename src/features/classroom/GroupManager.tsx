@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { useAuth } from '@/features/authentication/AuthProvider';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Crown, Plus, Search, Shuffle, Trash2, UserMinus, Users, UsersRound } from 'lucide-react';
 import { Alert, Avatar, Badge, Button, Card, CardBody, Checkbox, ConfirmDialog, Dialog, EmptyState, Field, Input, LoadingBlock, useToast } from '@/components/ui';
@@ -18,7 +19,7 @@ export function useClassGroups(classId: string) {
 }
 
 /** Teachers and class leaders with "manage study groups" organise every group in the class. */
-export function GroupManager({ classId, isTeacher }: { classId: string; canManage?: boolean; isTeacher: boolean }) {
+export function GroupManager({ classId, isTeacher, settings }: { classId: string; canManage?: boolean; isTeacher: boolean; settings?: { selfJoin: boolean; maxSize: number } }) {
   const qc = useQueryClient();
   const toast = useToast();
   const groups = useClassGroups(classId);
@@ -56,6 +57,7 @@ export function GroupManager({ classId, isTeacher }: { classId: string; canManag
           <Button leftIcon={<Plus className="h-4 w-4" />} onClick={() => setCreating(true)}>New group</Button>
         </div>
       </div>
+      {isTeacher && settings && <GroupSettings classId={classId} selfJoin={settings.selfJoin} maxSize={settings.maxSize} />}
       <div className="relative max-w-md"><Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-400" />
         <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a student’s group…" aria-label="Find a student" className="pl-9" /></div>
 
@@ -141,5 +143,55 @@ function AutoSplitDialog({ open, onOpenChange, classId, unassigned, hasSections,
         {!unassigned && <Alert tone="info">Everyone is already in a group.</Alert>}
       </div>
     </Dialog>
+  );
+}
+
+/** Teacher settings: may learners join or start groups themselves, and how big may groups be. */
+function GroupSettings({ classId, selfJoin, maxSize }: { classId: string; selfJoin: boolean; maxSize: number }) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const [size, setSize] = useState(String(maxSize));
+  const save = useMutation({
+    mutationFn: async (patch: { groups_self_join?: boolean; group_max_size?: number }) => unwrap(await supabase.from('school_classes').update(patch).eq('id', classId)),
+    onSuccess: () => { void qc.invalidateQueries({ queryKey: ['class', classId] }); toast.success('Group settings saved'); },
+    onError: (e) => toast.error('Not saved', errorMessage(e)),
+  });
+  const n = Number(size);
+  return (
+    <Card><CardBody className="flex flex-col gap-3 sm:flex-row sm:items-center">
+      <Checkbox className="flex-1" label="Learners can join or start groups themselves" description="Turn off to place everyone yourself." checked={selfJoin} onChange={(e) => save.mutate({ groups_self_join: e.target.checked })} />
+      <label className="flex items-center gap-2 text-sm font-semibold text-ink-700">Biggest group
+        <Input type="number" min={2} max={100} value={size} onChange={(e) => setSize(e.target.value)} className="h-9 w-20" aria-label="Maximum group size" />
+        <Button size="sm" variant="secondary" disabled={!(n >= 2 && n <= 100) || n === maxSize} loading={save.isPending} onClick={() => save.mutate({ group_max_size: n })}>Save</Button>
+      </label>
+    </CardBody></Card>
+  );
+}
+
+/** Learner: "My group" at the top of the class page (or how to get one). */
+export function MyGroupCard({ classId, selfJoin, onFind }: { classId: string; selfJoin: boolean; onFind: () => void }) {
+  const { user } = useAuth();
+  const groups = useClassGroups(classId);
+  if (groups.isLoading || !user) return null;
+  const mine = groups.data?.find((g) => g.members.some((m) => m.user_id === user.id));
+  if (mine) {
+    const leader = mine.members.find((m) => m.user_id === user.id)?.role === 'leader';
+    return (
+      <Link to={`/connect/groups/${mine.id}`} className="card flex items-center gap-3 border-growth-200 p-4 transition hover:border-growth-400" data-testid="my-group">
+        <span className="grid h-10 w-10 place-items-center rounded-xl bg-growth-50 text-growth-700"><UsersRound className="h-5 w-5" /></span>
+        <span className="min-w-0 flex-1"><span className="block text-xs font-semibold uppercase tracking-wide text-growth-700">My group</span>
+          <span className="block truncate font-bold">{mine.name}</span><span className="text-xs text-ink-500">{mine.members.length} members{leader ? ' · you are a leader' : ''}</span></span>
+        <span className="text-sm font-semibold text-brand-700">Open →</span>
+      </Link>
+    );
+  }
+  if (!groups.data?.length && !selfJoin) return null;
+  return (
+    <div className="card flex flex-wrap items-center gap-3 p-4" data-testid="my-group">
+      <span className="grid h-10 w-10 place-items-center rounded-xl bg-ink-100 text-ink-500"><UsersRound className="h-5 w-5" /></span>
+      <span className="min-w-0 flex-1"><span className="block text-xs font-semibold uppercase tracking-wide text-ink-500">My group</span>
+        <span className="block text-sm text-ink-700">{selfJoin ? 'You are not in a group yet.' : 'Your teacher will place you in a group.'}</span></span>
+      {selfJoin && <Button size="sm" onClick={onFind}>Join a group</Button>}
+    </div>
   );
 }
