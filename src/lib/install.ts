@@ -33,3 +33,20 @@ export function detectPlatform(): Platform {
   if (/Windows|Macintosh|Linux|CrOS/.test(ua)) return 'desktop';
   return 'other';
 }
+
+/** Android browsers other than Chrome (Samsung Internet stays supported) can build old-style
+ *  app packages that Android 15/16 block as "Unsafe app". We point those users to Chrome. */
+export function isAndroidNonChrome(): boolean {
+  const ua = navigator.userAgent;
+  if (!/Android/i.test(ua) || /SamsungBrowser/.test(ua)) return false;
+  const brands = (navigator as unknown as { userAgentData?: { brands?: { brand: string }[] } }).userAgentData?.brands?.map((b) => b.brand) ?? [];
+  if (brands.includes('Google Chrome')) return false;
+  const chromeLike = /Chrome\/\d+/.test(ua);
+  const other = /; wv\)|EdgA|OPR|Opera|UCBrowser|MiuiBrowser|XiaoMi|HeyTapBrowser|YaBrowser|Firefox|DuckDuckGo|Brave|Vivaldi|FBAN|FBAV|Instagram|WhatsApp|PHX|Puffin|Silk|QQBrowser|baidu|Kiwi/i.test(ua);
+  return !chromeLike || other;
+}
+/** Link that opens this page in Chrome on Android. */
+export function chromeIntentUrl(href = location.href) {
+  const u = new URL(href);
+  return `intent://${u.host}${u.pathname}${u.search}#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=${encodeURIComponent(u.href)};end`;
+}

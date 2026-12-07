@@ -12,7 +12,8 @@ export default defineConfig({
       strategies: 'injectManifest',
       srcDir: 'src',
       filename: 'sw.ts',
-      registerType: 'prompt',
+      registerType: 'autoUpdate',
+      injectRegister: false,
       includeAssets: ['favicon.png', 'icons/apple-touch-icon.png', 'brand/*.webp'],
       injectManifest: {
         // Precache only the app shell; page chunks are cached on first use.
@@ -43,7 +44,9 @@ export default defineConfig({
   ],
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
   build: {
-    target: 'es2022',
+    // iOS 14–16.3 and older Android Chrome: Vite 8's default targets Safari 16.4+ (white screen on older iPhones).
+    target: ['es2020', 'safari14', 'chrome87', 'firefox78'],
+    cssTarget: ['safari14', 'chrome87', 'firefox78'],
     sourcemap: false,
     rollupOptions: {
       output: {
