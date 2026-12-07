@@ -50,7 +50,11 @@ jobs:
   deploy:
     name: Deploy to Cloudflare Pages (profjero-edupro)
     needs: [checks, database]
-    if: github.event_name != 'pull_request'
+    # Cloudflare Pages already builds every push from GitHub with the right variables
+    # (production for main, staging for other branches). Deploying here as well raced with
+    # that build and shipped bundles without VAPID/API settings, or previews pointing at the
+    # production database. Only deploy from Actions if the repo variable DEPLOY_WITH_ACTIONS is 'true'.
+    if: github.event_name != 'pull_request' && vars.DEPLOY_WITH_ACTIONS == 'true'
     runs-on: ubuntu-latest
     environment: production
     env:

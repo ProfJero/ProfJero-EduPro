@@ -46,3 +46,7 @@ See CAPACITY.md for the free-tier analysis.
 - **Preview deployments:** Cloudflare Pages *preview* environment variables (`SUPABASE_URL`, `SUPABASE_ANON_KEY`, `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`) point at staging, so every branch other than `main` (e.g. `<branch>.profjero-edupro.pages.dev`) runs against staging. Production variables are unchanged. Preview has no Gemini, VAPID or Cloudinary secrets, so AI, push and uploads are off there. Note: `src/features/intelligence/aiClient.ts` calls the production API worker directly.
 - **Migrations:** apply to staging first, test on the preview URL, then production.
 - **Backups:** before any production migration, the owner runs `SUPABASE_DB_URL='…session pooler string…' scripts/backup.sh production` on their own computer. Files go to `~/profjero-backups` (never into the repo). To restore into a fresh project: `psql "$DB_URL" -f roles.sql`, then `-f schema.sql`, then `-f data.sql`.
+
+### One deployer only
+
+Cloudflare Pages' Git integration builds every push: `main` with the **Production** variables, every other branch with the **Preview** (staging) variables. The GitHub Actions workflow no longer deploys unless the repository variable `DEPLOY_WITH_ACTIONS` is `true` (it used to deploy too, racing Cloudflare's build with only some `VITE_` values — previews then pointed at the production database and production could lose `VITE_VAPID_PUBLIC_KEY` / `VITE_API_BASE`). Tests in the workflow still run on every push.
