@@ -20,7 +20,7 @@ export function useMyAssessments() {
     queryFn: async () => (await fetchLearnerWork(qc, user!.id)).assessments as (AssessmentRow & {
       grant?: { extra_attempts: number; close_at: string | null; extra_minutes: number | null; reason: string } | null;
       attempts: { id: string; assessment_id: string; status: string; attempt_no: number; started_at: string; submitted_at: string | null; deadline_at: string | null; not_counted?: boolean;
-        penalties?: { kind: 'deduct' | 'zero' | 'not_counted' | 'remove_attempt'; marks: number | null; reason: string }[] | null }[];
+        penalties?: { kind: 'deduct' | 'zero' | 'not_counted' | 'remove_attempt'; marks: number | null; reason: string; /** marks hidden until results are released */ text?: string }[] | null }[];
       /** 1.8d: attempts removed by a teacher's penalty. */
       removed_attempts?: number;
       open: { id: string; assessment_id: string; status: string; attempt_no: number; started_at: string; submitted_at: string | null; deadline_at: string | null } | null;

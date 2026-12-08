@@ -195,17 +195,31 @@ test('before results are released the student sees the penalty and reason, but n
   assert.equal(before.result, null, 'no score, no mark before the penalty');
   assert.ok(before.questions.every((q) => q.awarded_marks === undefined), 'no marks per question');
   const pen = before.penalties.filter((p) => !p.undone_at);
-  assert.equal(pen.length, 1); assert.equal(pen[0].reason, REASON); assert.equal(pen[0].text, '2 marks deducted');
+  assert.equal(pen.length, 1); assert.equal(pen[0].reason, REASON);
+  assert.equal(pen[0].text, 'Penalty on your marks (shown when results are released)', 'not even the number of marks deducted');
+  assert.equal(pen[0].marks, undefined);
+  assert.equal(ok(await student.from('attempt_penalties').select('marks').eq('attempt_id', B)).length, 0, 'the penalties table holds marks, so no direct read before release');
   assert.equal(ok(await student.from('assessment_results').select('score, raw_score').eq('attempt_id', B)).length, 0, 'the results row is not readable');
   const work = ok(await student.rpc('learner_work')).assessments.find((x) => x.id === QUIZ);
   assert.equal(work.best, null, 'no best score in the work list');
-  assert.equal(work.attempts.find((t) => t.id === B).penalties[0].reason, REASON, 'the penalty and reason are in the attempts list');
+  const wp = work.attempts.find((t) => t.id === B).penalties[0];
+  assert.equal(wp.reason, REASON, 'the penalty and reason are in the attempts list');
+  assert.equal(wp.marks, null); assert.doesNotMatch(wp.text, /\d/);
   const { rows: [nt] } = await db.query(`select body from public.notifications where user_id = $1 and type = 'penalty' order by created_at desc limit 1`, [STUDENT]);
   assert.doesNotMatch(nt.body, /\d+\s*\/\s*\d+|%/, 'the notification has no score');
+  assert.match(nt.body, /^Penalty on your marks \(shown when results are released\)\. Reason: /, 'nor the marks deducted');
+  // "Scored as zero" would give the mark away too.
+  const z = ok(await apply(teacher, B, 'zero', REASON, [flagged]));
+  assert.ok(ok(await student.rpc('get_attempt', { p_attempt: B })).penalties.filter((p) => !p.undone_at).every((p) => !/zero|\d/.test(p.text)));
+  assert.equal(ok(await teacher.rpc('attempt_flags', { p_attempt: B })).penalties.find((p) => p.id === z).text, 'Attempt scored as zero', 'teachers see everything');
+  ok(await teacher.rpc('undo_penalty', { p_penalty: z, p_reason: 'Only the deduction is meant to stay' }));
 
   ok(await teacher.rpc('release_results', { p_assessment: QUIZ }));
   const after = ok(await student.rpc('get_attempt', { p_attempt: B }));
   assert.equal(after.released, true);
   assert.deepEqual([Number(after.result.score), Number(after.result.raw_score)], [6, 8], 'released: score and the mark before the penalty');
+  assert.equal(after.penalties.filter((p) => !p.undone_at)[0].text, '2 marks deducted', 'and the marks deducted');
+  assert.ok(ok(await student.from('attempt_penalties').select('marks').eq('attempt_id', B)).length > 0, 'direct read allowed once released');
   await db.query(`update public.assessments set results_visibility = 'immediate' where id = $1`, [QUIZ]);
 });
+
