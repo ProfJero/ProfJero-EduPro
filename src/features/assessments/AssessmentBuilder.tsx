@@ -191,7 +191,7 @@ function Results({ assessment, onReleased }: { assessment: A; onReleased: () => 
       {extra.visible && <IntegrityNote />}
       <div className="flex flex-wrap items-end gap-2" data-testid="results-filters">
         <Input value={term} onChange={(e) => setTerm(e.target.value)} placeholder="Find a student" aria-label="Find a student" className="w-full sm:max-w-xs" />
-        <label className="min-w-0 flex-1 text-sm sm:flex-none"><span className="mb-1 block font-semibold text-ink-600">Show</span>
+        <label className="w-full text-sm sm:w-56"><span className="mb-1 block font-semibold text-ink-600">Show</span>
           <Select value={show} onChange={(e) => setShow(e.target.value)} aria-label="Show">
             <option value="">Everyone</option>
             <option value="marking">Needs marking ({summary?.marking ?? 0})</option>
@@ -199,7 +199,7 @@ function Results({ assessment, onReleased }: { assessment: A; onReleased: () => 
             <option value="unfinished">Not started or in progress</option>
             {integ.visible && <option value="flagged">Flagged</option>}
           </Select></label>
-        <label className="min-w-0 flex-1 text-sm sm:flex-none"><span className="mb-1 block font-semibold text-ink-600">Sort</span>
+        <label className="w-full text-sm sm:w-56"><span className="mb-1 block font-semibold text-ink-600">Sort</span>
           <Select value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Sort">
             <option value="">Needs marking first</option>
             <option value="name">Name (A–Z)</option>

@@ -421,6 +421,7 @@ export function AttemptReview({ payload, back, grader }: { payload: AttemptPaylo
     <div className="mx-auto max-w-4xl space-y-6">
       <PageHeader back={back} eyebrow={`Attempt ${attempt.attempt_no}${payload.is_manager ? ` · ${attempt.learner_name}` : ''}`} title={assessment.title}
         description={`Submitted ${fmtDateTime(attempt.submitted_at)}${attempt.auto_submitted ? (attempt.auto_reason === 'leave_limit' ? ' (automatically after leaving the quiz more times than allowed)' : ' (automatically when time ran out)') : ''}`} />
+      {grader}
       {payload.is_manager && payload.events && (payload.events.length > 0 || integrityVisible) && <IntegrityTimeline events={payload.events} />}
       {attempt.not_counted && <Alert tone="warning" title="This attempt is not counted">Your teacher kept it for the record but left it out of your score and best attempt.</Alert>}
       {attempt.void && <Alert tone="info" title="Closed by your teacher">This attempt was closed without a score.</Alert>}
@@ -442,10 +443,9 @@ export function AttemptReview({ payload, back, grader }: { payload: AttemptPaylo
           </CardBody>
         </Card>
       )}
-      {grader}
       {(released || payload.is_manager) && ordered.map(({ q, n, head }) => (
         <div key={q.id} className="space-y-3">
-        {head && <h2 className="pt-2 text-sm font-bold uppercase tracking-wider text-ink-500" data-testid={head.id}>{head.text}</h2>}
+        {head && <h2 id={head.id} className="scroll-mt-20 pt-2 text-sm font-bold uppercase tracking-wider text-ink-500" data-testid={head.id}>{head.text}</h2>}
         <Card>
           <CardBody className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -533,6 +533,7 @@ function MarkingBar({ payload }: { payload: AttemptPayload }) {
   return (
     <div className="card flex flex-wrap items-center gap-3 p-4" data-testid="marking-bar">
       <p className="flex-1 text-sm font-semibold">{left ? <>{left} answer{left === 1 ? '' : 's'} to mark on this attempt — shown first below.</> : <span className="text-growth-700">Every answer on this attempt is marked.</span>}</p>
+      {left > 0 && <Button size="sm" variant="ghost" onClick={() => document.getElementById('to-mark-heading')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>Go to answers</Button>}
       <Button size="sm" variant={left ? 'outline' : 'primary'} loading={busy} onClick={() => void next()}>Next student to mark<ChevronRight className="h-4 w-4" /></Button>
     </div>
   );

@@ -117,7 +117,7 @@ export function AssignmentManagePage() {
               <span className="flex-1" /><Button size="sm" variant="outline" onClick={() => void exportCsv().catch((e) => toast.error('Could not export', errorMessage(e)))}>Export CSV</Button></div>
             <div className="flex flex-wrap items-end gap-2" data-testid="submissions-filters">
               <Input value={term} onChange={(e) => setTerm(e.target.value)} placeholder="Find a student" aria-label="Find a student" className="w-full sm:max-w-xs" />
-              <label className="min-w-0 flex-1 text-sm sm:flex-none"><span className="mb-1 block font-semibold text-ink-600">Show</span>
+              <label className="w-full text-sm sm:w-56"><span className="mb-1 block font-semibold text-ink-600">Show</span>
                 <Select value={show} onChange={(e) => setShow(e.target.value)} aria-label="Show">
                   <option value="">Everyone</option>
                   <option value="to_mark">To mark ({counts.submitted})</option>
@@ -126,7 +126,7 @@ export function AssignmentManagePage() {
                   <option value="late">Late</option>
                   <option value="returned">Returned for correction</option>
                 </Select></label>
-              <label className="min-w-0 flex-1 text-sm sm:flex-none"><span className="mb-1 block font-semibold text-ink-600">Sort</span>
+              <label className="w-full text-sm sm:w-56"><span className="mb-1 block font-semibold text-ink-600">Sort</span>
                 <Select value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Sort">
                   <option value="">To mark first</option>
                   <option value="name">Name (A–Z)</option>
