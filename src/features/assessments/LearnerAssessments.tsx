@@ -6,13 +6,13 @@ import { Alert, Badge, Button, Card, CardBody, DataTable, EmptyState, LoadingBlo
 import { supabase, unwrap } from '@/lib/supabase';
 import { fmtDateTime } from '@/lib/dates';
 import { errorMessage } from '@/lib/utils';
-import { assessmentWindow, useMyAssessments, ASSESSMENT_SELECT, type AssessmentRow, type MyAssessment } from './queries';
+import { allowedAttempts, myCloseAt, myWindow, useMyAssessments, ASSESSMENT_SELECT, type AssessmentRow, type MyAssessment } from './queries';
 
 export function LearnerAssessments() {
   const { data, isLoading } = useMyAssessments();
   const [tab, setTab] = useState('todo');
   if (isLoading) return <LoadingBlock />;
-  const todo = (data ?? []).filter((a) => assessmentWindow(a) !== 'closed' && !a.best?.passed && (a.attempts.length < a.max_attempts || a.open));
+  const todo = (data ?? []).filter((a) => myWindow(a) !== 'closed' && !a.best?.passed && (a.attempts.length < allowedAttempts(a) || a.open));
   const done = (data ?? []).filter((a) => !todo.includes(a));
   const table = (rows: MyAssessment[]) => (
     <DataTable rows={rows} rowKey={(r) => r.id} caption="Assessments"
@@ -21,8 +21,8 @@ export function LearnerAssessments() {
         { key: 't', header: 'Assessment', primary: true, cell: (r) => <Link to={`/learn/assessments/${r.id}`} className="font-semibold text-ink-900 hover:text-brand-700">{r.title}</Link> },
         { key: 'c', header: 'Course / class', cell: (r) => <span className="text-ink-600">{r.course?.title ?? r.cls?.name}</span> },
         { key: 'k', header: 'Type', cell: (r) => <Badge>{r.kind}</Badge> },
-        { key: 'w', header: 'Closes', cell: (r) => r.closes_at ? fmtDateTime(r.closes_at) : '—' },
-        { key: 'a', header: 'Attempts', cell: (r) => `${r.attempts.length}/${r.max_attempts}` },
+        { key: 'w', header: 'Closes', cell: (r) => { const c = myCloseAt(r); return c ? fmtDateTime(c) : '—'; } },
+        { key: 'a', header: 'Attempts', cell: (r) => `${r.attempts.length}/${allowedAttempts(r)}` },
         { key: 'r', header: 'My results', cell: (r) => { const t = r.best?.attempt_id ?? r.attempts.find((x) => x.status !== 'in_progress')?.id; return t ? <Link to={`/learn/assessments/attempt/${t}`} className="font-semibold text-brand-700 hover:underline">My results</Link> : <span className="text-ink-400">—</span>; } },
         { key: 's', header: 'Best', cell: (r) => r.best ? <Badge tone={r.best.passed ? 'green' : r.best.pending_manual ? 'brand' : 'amber'}>{r.best.pending_manual ? 'Marking' : `${Math.round(Number(r.best.percentage))}%`}</Badge> : r.open ? <Badge tone="brand">In progress</Badge> : <span className="text-ink-400">—</span> },
       ]} />
@@ -49,8 +49,11 @@ export function AssessmentStart() {
   const qCount = useQuery({ queryKey: ['assessment-qcount', assessmentId], queryFn: async () => (await supabase.from('assessment_questions').select('question_id', { count: 'exact', head: true }).eq('assessment_id', assessmentId!)).count });
   if (isLoading || mine.isLoading) return <LoadingBlock />;
   if (!a) return <EmptyState title="Assessment not available" description="It may not be published yet, or it isn't part of your courses." />;
-  const win = assessmentWindow(a);
-  const remaining = a.max_attempts - (me?.attempts.length ?? 0);
+  const grant = me?.grant ?? null;
+  const closesAt = myCloseAt({ closes_at: a.closes_at, grant });
+  const win = myWindow({ opens_at: a.opens_at, closes_at: a.closes_at, grant });
+  const allowed = allowedAttempts({ max_attempts: a.max_attempts, grant });
+  const remaining = allowed - (me?.attempts.length ?? 0);
   const canStart = win === 'open' && (remaining > 0 || me?.open);
   return (
     <div className="mx-auto max-w-3xl space-y-6">
@@ -58,11 +61,12 @@ export function AssessmentStart() {
       <Card>
         <CardBody className="space-y-5">
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <Info icon={<Clock className="h-4 w-4" />} label="Time limit" value={a.duration_minutes ? `${a.duration_minutes} min` : 'None'} />
+            <Info icon={<Clock className="h-4 w-4" />} label="Time limit" value={a.duration_minutes ? `${a.duration_minutes + (grant?.extra_minutes ?? 0)} min` : 'None'} />
             <Info icon={<Target className="h-4 w-4" />} label="Pass mark" value={`${Number(a.pass_mark_pct)}%`} />
-            <Info icon={<Repeat className="h-4 w-4" />} label="Attempts left" value={`${Math.max(remaining, 0)} of ${a.max_attempts}`} />
-            <Info icon={<CalendarClock className="h-4 w-4" />} label="Closes" value={a.closes_at ? fmtDateTime(a.closes_at) : 'Open'} />
+            <Info icon={<Repeat className="h-4 w-4" />} label="Attempts left" value={`${Math.max(remaining, 0)} of ${allowed}`} />
+            <Info icon={<CalendarClock className="h-4 w-4" />} label="Closes" value={closesAt ? fmtDateTime(closesAt) : 'Open'} />
           </div>
+          {grant && <Alert tone="success" title={`Your teacher gave you ${grant.extra_attempts === 1 ? 'an extra attempt' : `${grant.extra_attempts} extra attempts`}`}>{grant.reason}{grant.close_at && closesAt === grant.close_at ? ` · your deadline is ${fmtDateTime(grant.close_at)}` : ''}{grant.extra_minutes && a.duration_minutes ? ` · ${grant.extra_minutes} min extra time` : ''}</Alert>}
           {a.instructions && <div><h2 className="font-bold">Instructions</h2><p className="mt-1 whitespace-pre-wrap text-ink-700">{a.instructions}</p></div>}
           {qCount.data != null && <p className="text-sm text-ink-500">{qCount.data} question{qCount.data === 1 ? '' : 's'} · your answers save automatically as you go.</p>}
           {a.duration_minutes && <Alert tone="warning">Once you start, the timer keeps running even if you close the page. Your attempt is submitted automatically when time runs out.</Alert>}
@@ -83,8 +87,8 @@ export function AssessmentStart() {
           <h2 className="flex items-center gap-2 font-bold"><Trophy className="h-5 w-5 text-sun-500" />Your attempts</h2>
           <ul className="mt-3 divide-y divide-ink-100">{me.attempts.map((t) => (
             <li key={t.id} className="flex items-center justify-between gap-3 py-2.5 text-sm">
-              <span>Attempt {t.attempt_no} · {fmtDateTime(t.submitted_at ?? t.started_at)}</span>
-              <Link to={`/learn/assessments/attempt/${t.id}`} className="font-semibold text-brand-700">{t.status === 'in_progress' ? 'Continue' : 'Review'}</Link>
+              <span>Attempt {t.attempt_no} · {fmtDateTime(t.submitted_at ?? t.started_at)}{t.not_counted && <Badge tone="amber" className="ml-2">Not counted</Badge>}{t.status === 'void' && <Badge tone="red" className="ml-2">Closed by teacher</Badge>}</span>
+              {t.status !== 'void' && <Link to={`/learn/assessments/attempt/${t.id}`} className="font-semibold text-brand-700">{t.status === 'in_progress' ? 'Continue' : 'Review'}</Link>}
             </li>
           ))}</ul>
         </CardBody></Card>

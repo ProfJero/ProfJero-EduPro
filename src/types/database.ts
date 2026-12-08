@@ -231,14 +231,14 @@ isOneToOne: false
                   ]
                 },"assessment_attempts": {
                   Row: {
-                    "assessment_id": string,"attempt_no": number,"auto_submitted": boolean,"deadline_at": string | null,"id": string,"question_order": (string)[],"started_at": string,"status": string,"submitted_at": string | null,"user_id": string
+                    "assessment_id": string,"attempt_no": number,"auto_submitted": boolean,"closed_by": string | null,"deadline_at": string | null,"id": string,"not_counted": boolean,"not_counted_result": Json | null,"question_order": (string)[],"started_at": string,"status": string,"submitted_at": string | null,"user_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "assessment_id": string,"attempt_no": number,"auto_submitted"?: boolean,"deadline_at"?: string | null,"id"?: string,"question_order"?: (string)[],"started_at"?: string,"status"?: string,"submitted_at"?: string | null,"user_id": string
+                    "assessment_id": string,"attempt_no": number,"auto_submitted"?: boolean,"closed_by"?: string | null,"deadline_at"?: string | null,"id"?: string,"not_counted"?: boolean,"not_counted_result"?: Json | null,"question_order"?: (string)[],"started_at"?: string,"status"?: string,"submitted_at"?: string | null,"user_id": string
                   }
                   Update: {
-                    "assessment_id"?: string,"attempt_no"?: number,"auto_submitted"?: boolean,"deadline_at"?: string | null,"id"?: string,"question_order"?: (string)[],"started_at"?: string,"status"?: string,"submitted_at"?: string | null,"user_id"?: string
+                    "assessment_id"?: string,"attempt_no"?: number,"auto_submitted"?: boolean,"closed_by"?: string | null,"deadline_at"?: string | null,"id"?: string,"not_counted"?: boolean,"not_counted_result"?: Json | null,"question_order"?: (string)[],"started_at"?: string,"status"?: string,"submitted_at"?: string | null,"user_id"?: string
                   }
                   Relationships: [
                     {
@@ -396,6 +396,32 @@ isOneToOne: false
       columns: ["question_id"]
 isOneToOne: false
       referencedRelation: "questions"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"attempt_grants": {
+                  Row: {
+                    "assessment_id": string,"created_at": string,"excluded_attempt_id": string | null,"extra_attempts": number,"extra_minutes": number | null,"granted_by": string | null,"id": string,"learner_id": string,"new_close_at": string | null,"reason": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "assessment_id": string,"created_at"?: string,"excluded_attempt_id"?: string | null,"extra_attempts"?: number,"extra_minutes"?: number | null,"granted_by"?: string | null,"id"?: string,"learner_id": string,"new_close_at"?: string | null,"reason": string
+                  }
+                  Update: {
+                    "assessment_id"?: string,"created_at"?: string,"excluded_attempt_id"?: string | null,"extra_attempts"?: number,"extra_minutes"?: number | null,"granted_by"?: string | null,"id"?: string,"learner_id"?: string,"new_close_at"?: string | null,"reason"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "attempt_grants_assessment_id_fkey"
+      columns: ["assessment_id"]
+isOneToOne: false
+      referencedRelation: "assessments"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "attempt_grants_excluded_attempt_id_fkey"
+      columns: ["excluded_attempt_id"]
+isOneToOne: false
+      referencedRelation: "assessment_attempts"
       referencedColumns: ["id"]
     }
                   ]
@@ -2190,9 +2216,14 @@ isOneToOne: false
 "arena_submit":
 { Args: { "p_answers": Json,"p_attempt": string,"p_client"?: Json }; Returns: Json
                            },
+"assessment_grants":
+{ Args: { "p_assessment": string }; Returns: {
+              "created_at": string,"excluded_attempt_no": number,"extra_attempts": number,"extra_minutes": number,"granted_by_name": string,"id": string,"learner_id": string,"learner_name": string,"new_close_at": string,"reason": string
+            }[]
+                           },
 "assessment_results_overview":
 { Args: { "p_assessment": string }; Returns: {
-              "attempt_id": string,"attempt_no": number,"learner_name": string,"max_score": number,"passed": boolean,"pending_manual": boolean,"percentage": number,"score": number,"started_at": string,"status": string,"submitted_at": string,"user_id": string
+              "allowed_attempts": number,"attempt_id": string,"attempt_no": number,"learner_name": string,"max_score": number,"not_counted": boolean,"passed": boolean,"pending_manual": boolean,"percentage": number,"score": number,"started_at": string,"status": string,"submitted_at": string,"user_id": string
             }[]
                            },
 "assign_group_member":
@@ -2237,6 +2268,9 @@ isOneToOne: false
                            },
 "client_health":
 { Args: { "p_days"?: number }; Returns: Json
+                           },
+"close_attempt":
+{ Args: { "p_action": string,"p_attempt": string }; Returns: string
                            },
 "complete_lesson":
 { Args: { "p_lesson": string }; Returns: Json
@@ -2301,6 +2335,9 @@ isOneToOne: false
                            },
 "gradebook":
 { Args: { "p_class"?: string,"p_course"?: string }; Returns: Json
+                           },
+"grant_attempts":
+{ Args: { "p_assessment": string,"p_attempt"?: string,"p_dont_count"?: boolean,"p_extra"?: number,"p_extra_minutes"?: number,"p_learners": (string)[],"p_new_close_at"?: string,"p_reason": string }; Returns: number
                            },
 "grant_subscription":
 { Args: { "p_ends_at": string,"p_notes"?: string,"p_plan_code": string,"p_school": string,"p_source"?: string,"p_user": string }; Returns: string

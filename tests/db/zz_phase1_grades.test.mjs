@@ -90,9 +90,13 @@ test('learner sees only their own released results, newest first, with safe clas
 
 test('pages of N rows neither repeat nor skip', async () => {
   const all = (await hist(student)).data.map((r) => r.row_key);
-  const p1 = (await hist(student, { p_limit: 3 })).data; assert.equal(p1.length, 3);
-  const last = p1.at(-1);
-  const p2 = (await hist(student, { p_limit: 3, p_before: last.graded_at, p_before_key: last.row_key })).data;
-  assert.deepEqual([...p1, ...p2].map((r) => r.row_key), all);
+  const seen = []; let cursor = {};
+  for (let i = 0; i < 20; i++) {
+    const page = (await hist(student, { p_limit: 3, ...cursor })).data;
+    seen.push(...page.map((r) => r.row_key));
+    if (page.length < 3) break;
+    cursor = { p_before: page.at(-1).graded_at, p_before_key: page.at(-1).row_key };
+  }
+  assert.deepEqual(seen, all, 'pages of 3 add up to the full list, in order');
   assert.equal((await hist(student, { p_limit: 500 })).data.length, all.length, 'page size is capped, not an error');
 });

@@ -87,7 +87,7 @@ API gateway logs are 92% of log volume (about 7,300 requests a day). Target: und
 
 ## Phase 1 – Quick wins from student feedback (about 2 weeks)
 
-Phase 1 delivers six features students asked for in the 28 November survey, plus extra attempts for students who lost one to a technical problem (1.7), each cheap on the free tier because it stores only text or links.
+Phase 1 delivers six features students asked for in the 28 November survey, plus extra attempts for students who lost one to a technical problem (1.7) and quiz integrity (1.8), each cheap on the free tier because it stores only text or links.
 
 ### 1.1 Grade history
 - New learner page `/learn/grades/history`: every released result with date, assessment, score, percentage and class average, newest first.
@@ -138,6 +138,49 @@ A teacher can give one student another attempt when a technical problem cost the
 - Behind a feature switch (`features.extra_attempts`), staging first, released with the Phase 1 batch.
 - Free-tier cost: a few rows per grant; no extra requests on normal page loads.
 
+### 1.8 Quiz integrity, delivery modes and live monitoring
+This task makes cheating harder, tells teachers when something suspicious happens, separates network problems from student actions, and lets the admin choose how quizzes are delivered. Everything runs on the phone or piggybacks on the answer saves from Phase 0, so it adds almost no requests. Built after 1.7.
+
+**What a website can and cannot do** (state this on the teacher screen): a website cannot block screenshots or screen recording on phones, and iPhones do not allow full-screen mode for web pages. The platform discourages copying, records suspicious events and alerts the teacher. Flags are evidence for the teacher to judge, never an automatic penalty. No camera or microphone monitoring (costly, and invasive for minors).
+
+**Integrity settings per assessment** (teacher chooses; admin sets the defaults):
+- Shuffle question order and answer order for each student.
+- Question pools: give each student N random questions from a bank, so neighbours see different papers.
+- Block copy, cut, paste, text selection, right-click and printing on the quiz page.
+- Watermark: the student's name and the time, faint across the questions, so a shared screenshot shows who took it.
+- Full-screen request on Android and desktop. Leaving full screen counts as an event.
+- Hide the questions when the student leaves the quiz page; they reappear on return.
+- Warning on return: "You left the quiz (2 of 3). Your teacher can see this." After the limit the teacher chooses: warn only, or submit the attempt automatically.
+
+**Event log per attempt** (table `attempt_events`: attempt_id, type, started_at, seconds, detail):
+
+| Event | How it is detected | Counts against the student? |
+|---|---|---|
+| Left the quiz (switched app or tab) | Page hidden while online | Yes |
+| Left full screen | Fullscreen exit | Yes |
+| Copy or paste attempt | Blocked copy/paste event | Yes |
+| Screen resized (split screen) | Large size change mid-quiz | Flag only |
+| Connection lost | Device offline, or answer saves failing while the page is visible | No, marked "Network issue" |
+| Rejoined after closing the app | New page load on the same attempt | Flag only |
+
+- Events are buffered on the phone and sent with the batched answer saves, so no extra requests. Max 200 events per attempt; deleted after 90 days.
+- Network issues show total minutes offline. The teacher sees "Network issue, 6 min offline" and a one-tap Give extra time / another attempt (uses 1.7). Answers typed while offline are kept on the phone and synced when the connection returns.
+
+**Teacher alerts and live monitor:**
+- Live results (like Socrative's live results table): while the teacher has the assessment open, one request every 20 seconds shows each student's question number, status (Answering, Offline, Left the quiz, Submitted) and flag count. It stops when the teacher leaves the page.
+- Alert when a student passes the flag limit: in-app notification and phone push to the teacher, at most one per student per assessment every 10 minutes. No email for alerts (email stays for daily challenges in 2.1, opt-in only).
+- Each attempt's review page shows the event timeline, with network issues clearly separated from student actions.
+
+**Delivery modes** (admin chooses which modes teachers may use and the default; teacher picks one per assessment):
+1. All at once (current): students move freely between questions, change answers, and submit once at the end.
+2. One question at a time: each answer is submitted and locked before the next question appears; no going back. Optional instant feedback after each question (right/wrong plus the explanation), for practice quizzes.
+3. Teacher-paced (later, Phase 2 — see 2.7): the teacher sends one question at a time to the whole class and sees answers arrive live. Uses Realtime only while the session runs.
+
+- Table changes: `assessments.delivery_mode`, `assessments.integrity` (JSON of the settings above), `platform_settings` for the admin defaults and allowed modes.
+- In one-question-at-a-time mode, the server accepts an answer only for the current question, so skipping ahead or going back cannot be forced from the phone.
+- RLS and tests: learners can write events only for their own open attempt; only the class's teachers and admins can read events. Tests for each delivery mode, shuffle per student, the flag limit, and network events not counting against the student.
+- Free-tier cost: about 2 to 10 small event rows per attempt; the live monitor costs one request per 20 seconds only while a teacher watches.
+
 ## Phase 2 – Engagement (about 3 weeks)
 
 Phase 2 gives students a reason to return daily (challenges, reminders, XP) and gives teachers insight without extra work, using notifications that cost nothing per message.
@@ -178,6 +221,14 @@ Build on the existing Challenge Arena (`/arena`, `/teach/challenges`).
 - Use the existing Exam type with: sections (Objective, Theory), a strict timer, one attempt, results released by the teacher on a set date.
 - A "WASSCE-style" template: 40 objective questions plus a theory section. Teachers write the questions or use ones they are allowed to use; do not copy WAEC past papers into the platform without permission.
 - Readiness from mock results feeds the curriculum dashboard in 3.4.
+
+### 2.7 Live class activities (ideas from Socrative)
+Three quick activities for live lessons, all using Realtime only while the teacher has the activity running. (Not built yet.)
+- Teacher-paced quiz: the delivery mode reserved in 1.8. The teacher sends one question at a time and sees a live bar chart of answers; reveal the correct answer when ready.
+- Quick question: one multiple-choice, true/false or short-answer question asked on the spot, without preparing a quiz. Results show live; nothing is saved after the lesson unless the teacher keeps it.
+- Exit ticket: at the end of a lesson, students answer "How well did you understand today's lesson?" (1 to 4), one question from the teacher, and "What should we go over again?". Results feed the teacher's reteach list (2.5).
+- Team race: a quiz played in the class's study groups; each group's progress bar moves as members answer correctly, shown on the projector. Uses the existing groups.
+- Free-tier cost: Realtime messages only during an activity (about 1 message per student per question); results stored as normal attempt rows.
 
 ## Phase 3 – Bigger builds (about 4 to 6 weeks)
 

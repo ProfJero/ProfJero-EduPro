@@ -14,10 +14,10 @@ export type AttemptQuestion = {
   response: Record<string, unknown>; awarded_marks?: number | null; is_correct?: boolean | null; needs_manual?: boolean; feedback?: string | null; explanation?: string | null; answer_key?: Record<string, unknown> | null;
 };
 export type AttemptPayload = {
-  attempt: { id: string; status: string; attempt_no: number; started_at: string; deadline_at: string | null; submitted_at: string | null; auto_submitted: boolean; user_id: string; learner_name: string };
+  attempt: { id: string; status: string; attempt_no: number; started_at: string; deadline_at: string | null; submitted_at: string | null; auto_submitted: boolean; user_id: string; learner_name: string; not_counted?: boolean; void?: boolean };
   assessment: { id: string; title: string; instructions: string; kind: string; pass_mark_pct: number; max_attempts: number; closes_at: string | null; results_visibility: string; course_id: string | null; class_id: string | null };
   server_now: string; released: boolean; is_manager: boolean; questions: AttemptQuestion[];
-  result: { score: number; max_score: number; percentage: number; passed: boolean; pending_manual: boolean } | null;
+  result: { score: number; max_score: number; percentage: number; passed: boolean; pending_manual: boolean; not_counted?: boolean } | null;
 };
 
 export function useAttempt(attemptId?: string) {
@@ -328,6 +328,8 @@ export function AttemptReview({ payload, back, grader }: { payload: AttemptPaylo
     <div className="mx-auto max-w-4xl space-y-6">
       <PageHeader back={back} eyebrow={`Attempt ${attempt.attempt_no}${payload.is_manager ? ` · ${attempt.learner_name}` : ''}`} title={assessment.title}
         description={`Submitted ${fmtDateTime(attempt.submitted_at)}${attempt.auto_submitted ? ' (automatically when time ran out)' : ''}`} />
+      {attempt.not_counted && <Alert tone="warning" title="This attempt is not counted">Your teacher kept it for the record but left it out of your score and best attempt.</Alert>}
+      {attempt.void && <Alert tone="info" title="Closed by your teacher">This attempt was closed without a score.</Alert>}
       {!released ? (
         <Alert tone="info" title="Submitted — results not released yet">{assessment.results_visibility === 'after_close' ? `Results are released after the assessment closes${assessment.closes_at ? ` (${fmtDateTime(assessment.closes_at)})` : ''}.` : 'Your teacher will release results after marking.'}</Alert>
       ) : result && (

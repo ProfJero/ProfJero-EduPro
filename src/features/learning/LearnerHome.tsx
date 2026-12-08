@@ -8,7 +8,7 @@ import { dayLabel, fmtDateTime, fromNow } from '@/lib/dates';
 import { pct } from '@/lib/utils';
 import { useMyCourses, useUpcomingSessions } from './queries';
 import { useMyAssignments, isPending } from '@/features/assignments/queries';
-import { useMyAssessments, assessmentWindow } from '@/features/assessments/queries';
+import { useMyAssessments, allowedAttempts, myWindow } from '@/features/assessments/queries';
 import { SessionCard } from '@/features/live/SessionCard';
 import { CourseCover } from '@/features/courses/CourseCover';
 
@@ -34,7 +34,7 @@ export function LearnerHome() {
   const completed = (courses.data ?? []).filter((c) => c.status === 'completed');
   const resume = active[0];
   const pendingA = (assignments.data ?? []).filter(isPending);
-  const openTests = (assessments.data ?? []).filter((a) => assessmentWindow(a) === 'open' && (a.attempts.length < a.max_attempts || a.open) && !a.best?.passed);
+  const openTests = (assessments.data ?? []).filter((a) => myWindow(a) === 'open' && (a.attempts.length < allowedAttempts(a) || a.open) && !a.best?.passed);
   const feedback = (assignments.data ?? []).filter((a) => a.grade).sort((a, b) => (b.grade!.graded_at).localeCompare(a.grade!.graded_at)).slice(0, 3);
   const days = streak(activity.data?.map((a) => a.created_at) ?? []);
 

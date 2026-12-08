@@ -103,3 +103,66 @@ test('1.1 Grade history: switched on by the owner, then the learner pages throug
   await expect(o.getByTestId('feature-grade_history')).not.toBeChecked();
   await lc.close(); await oc.close();
 });
+
+test('1.7 Extra attempts: teacher closes a stuck attempt, grants two students another try, and the student uses it', async ({ browser }) => {
+  const QUIZ = '00000000-0000-4000-e171-000000000001';
+  const pg = (await import('pg')).default;
+  const db = new pg.Client({ connectionString: process.env.DB_URL ?? 'postgresql://postgres:postgres@127.0.0.1:54322/postgres' });
+  await db.connect();
+  await db.query(`
+    set session_replication_role = replica; -- fixture rows only: skip triggers such as the school-membership check
+    insert into public.class_enrolments (class_id, user_id) values ('00000000-0000-4000-c000-000000000010', '00000000-0000-4000-a000-000000000004') on conflict do nothing;
+    insert into public.question_banks (id, title, owner_id) values ('00000000-0000-4000-e171-000000000002', 'E2E bank', '00000000-0000-4000-a000-000000000006');
+    insert into public.questions (id, bank_id, type, prompt) values ('00000000-0000-4000-e171-000000000003', '00000000-0000-4000-e171-000000000002', 'short_answer', 'What is 45 + 35?');
+    insert into public.question_answer_keys (question_id, answer) values ('00000000-0000-4000-e171-000000000003', '{"accepted": ["80"]}');
+    insert into public.assessments (id, title, class_id, status, max_attempts, duration_minutes, closes_at, results_visibility, created_by)
+      values ('${QUIZ}', 'CPU quiz (E2E)', '00000000-0000-4000-c000-000000000010', 'published', 1, 10, now() + interval '1 day', 'immediate', '00000000-0000-4000-a000-000000000006');
+    insert into public.assessment_questions (assessment_id, question_id) values ('${QUIZ}', '00000000-0000-4000-e171-000000000003');
+    with t as (insert into public.assessment_attempts (assessment_id, user_id, attempt_no, status, question_order, submitted_at)
+      values ('${QUIZ}', '00000000-0000-4000-a000-000000000007', 1, 'graded', array['00000000-0000-4000-e171-000000000003'::uuid], now() - interval '1 hour') returning id)
+    insert into public.assessment_results (attempt_id, assessment_id, user_id, score, max_score, percentage, passed) select id, '${QUIZ}', '00000000-0000-4000-a000-000000000007', 0, 1, 0, false from t;
+    insert into public.assessment_attempts (assessment_id, user_id, attempt_no, status, question_order)
+      values ('${QUIZ}', '00000000-0000-4000-a000-000000000004', 1, 'in_progress', array['00000000-0000-4000-e171-000000000003'::uuid]);
+    set session_replication_role = origin;`);
+  await db.end();
+
+  const { page: t, ctx: tc } = await asUser(browser, 'schoolteacher@profjero.test');
+  await t.goto(`/teach/assessments/${QUIZ}?tab=results`);
+  await expect(t.getByText('Kofi Appiah').first()).toBeVisible();
+  await expect(t.getByRole('button', { name: /Give another attempt/ })).toHaveCount(0);
+
+  const { page: o, ctx: oc } = await asUser(browser, 'owner@profjero.test');
+  await o.goto('/admin/limits');
+  await expect(o.getByTestId('feature-extra_attempts')).toBeEnabled();
+  await o.getByLabel('Extra attempts on or off').click();
+  await expect(o.getByTestId('feature-extra_attempts')).toBeChecked();
+
+  await t.reload();
+  await t.getByRole('button', { name: 'Close this attempt' }).first().click();
+  await t.getByRole('button', { name: 'Void it' }).click();
+  await expect(t.getByText('Attempt voided')).toBeVisible();
+  await expect(t.getByText('Void', { exact: true }).first()).toBeVisible();
+
+  await t.getByLabel('Select Kofi Appiah').first().check();
+  await t.getByLabel('Select Efua Boateng').first().check();
+  await t.getByRole('button', { name: 'Give another attempt (2)' }).click();
+  const dlg = t.getByRole('dialog');
+  await dlg.getByLabel(/Reason/).fill('Network dropped during quiz');
+  await dlg.getByLabel("Don't count the broken attempt").check();
+  await dlg.getByRole('button', { name: 'Give attempt' }).click();
+  await expect(t.getByText('2 students can try again')).toBeVisible();
+  await expect(t.getByTestId('grant-log').locator('li')).toHaveCount(2);
+  await expect(t.getByText('Not counted').first()).toBeVisible();
+
+  const { page: s, ctx: sc } = await asUser(browser, 'student@profjero.test');
+  await s.goto(`/learn/assessments/${QUIZ}`);
+  await expect(s.getByText('Your teacher gave you an extra attempt')).toBeVisible();
+  await expect(s.getByText('1 of 2')).toBeVisible();
+  await expect(s.getByText('Not counted')).toBeVisible();
+  await s.getByRole('button', { name: 'Start new attempt' }).click();
+  await expect(s).toHaveURL(/\/learn\/assessments\/attempt\//);
+
+  await o.getByLabel('Extra attempts on or off').click();
+  await expect(o.getByTestId('feature-extra_attempts')).not.toBeChecked();
+  await tc.close(); await oc.close(); await sc.close();
+});

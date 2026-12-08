@@ -16,13 +16,27 @@ export function useMyAssessments() {
     queryKey: ['my-assessments', user?.id],
     enabled: Boolean(user),
     queryFn: async () => (await fetchLearnerWork(qc, user!.id)).assessments as (AssessmentRow & {
-      attempts: { id: string; assessment_id: string; status: string; attempt_no: number; started_at: string; submitted_at: string | null; deadline_at: string | null }[];
+      grant?: { extra_attempts: number; close_at: string | null; extra_minutes: number | null; reason: string } | null;
+      attempts: { id: string; assessment_id: string; status: string; attempt_no: number; started_at: string; submitted_at: string | null; deadline_at: string | null; not_counted?: boolean }[];
       open: { id: string; assessment_id: string; status: string; attempt_no: number; started_at: string; submitted_at: string | null; deadline_at: string | null } | null;
       best: { attempt_id: string; assessment_id: string; score: number; max_score: number; percentage: number; passed: boolean; pending_manual: boolean } | null;
     })[],
   });
 }
 export type MyAssessment = NonNullable<ReturnType<typeof useMyAssessments>['data']>[number];
+
+/** 1.7: a student's own allowance — the assessment's attempts plus their teacher's grants, and their own deadline. */
+export function allowedAttempts(a: { max_attempts: number; grant?: { extra_attempts: number } | null }) {
+  return a.max_attempts + (a.grant?.extra_attempts ?? 0);
+}
+export function myCloseAt(a: { closes_at: string | null; grant?: { close_at: string | null } | null }) {
+  if (!a.closes_at) return null;
+  const g = a.grant?.close_at;
+  return g && new Date(g).getTime() > new Date(a.closes_at).getTime() ? g : a.closes_at;
+}
+export function myWindow(a: Pick<AssessmentRow, 'opens_at' | 'closes_at'> & { grant?: { close_at: string | null } | null }, now = Date.now()) {
+  return assessmentWindow({ opens_at: a.opens_at, closes_at: myCloseAt(a) }, now);
+}
 
 export function assessmentWindow(a: Pick<AssessmentRow, 'opens_at' | 'closes_at'>, now = Date.now()) {
   if (a.opens_at && new Date(a.opens_at).getTime() > now) return 'not_open' as const;

@@ -7,6 +7,8 @@ import { supabase, unwrap } from '@/lib/supabase';
 import { fmtDateTime, isoToLocalInput, localInputToIso } from '@/lib/dates';
 import { downloadCsv, errorMessage } from '@/lib/utils';
 import { BankQuestionPicker, qtypeLabel } from './QuestionBanks';
+import { CloseAttemptDialog, GrantChip, GrantDialog, GrantLog, IntegrityNote, useGrants, type Learner } from './ExtraAttempts';
+import { useFeature } from '@/lib/features';
 
 type A = {
   id: string; title: string; instructions: string; kind: string; course_id: string | null; class_id: string | null; opens_at: string | null; closes_at: string | null;
@@ -107,34 +109,66 @@ export function AssessmentBuilder() {
   );
 }
 
-type Row = { attempt_id: string; user_id: string; learner_name: string; attempt_no: number; status: string; started_at: string; submitted_at: string | null; score: number | null; max_score: number | null; percentage: number | null; passed: boolean | null; pending_manual: boolean | null };
+type Row = { attempt_id: string | null; user_id: string; learner_name: string; attempt_no: number; status: string; started_at: string | null; submitted_at: string | null; score: number | null; max_score: number | null; percentage: number | null; passed: boolean | null; pending_manual: boolean | null; not_counted: boolean; allowed_attempts: number };
 
 function Results({ assessment, onReleased }: { assessment: A; onReleased: () => void }) {
   const toast = useToast();
+  const extra = useFeature('extra_attempts');
   const { data, isLoading, refetch } = useQuery({ queryKey: ['assessment-results', assessment.id], queryFn: async () => unwrap(await supabase.rpc('assessment_results_overview', { p_assessment: assessment.id })) as Row[] });
+  const g = useGrants(assessment.id, extra.visible);
+  const grants = useQuery({ queryKey: g.key, queryFn: g.fn, enabled: g.enabled });
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [grantFor, setGrantFor] = useState<Learner[] | null>(null);
+  const [closing, setClosing] = useState<Row | null>(null);
   if (isLoading) return <LoadingBlock />;
   const rows = data ?? [];
-  const done = rows.filter((r) => r.status !== 'in_progress');
+  const done = rows.filter((r) => r.attempt_id && !['in_progress', 'void'].includes(r.status) && !r.not_counted);
   const avg = done.length ? Math.round(done.reduce((s, r) => s + Number(r.percentage ?? 0), 0) / done.length) : null;
+  const learner = (id: string): Learner => ({
+    user_id: id, learner_name: rows.find((r) => r.user_id === id)?.learner_name ?? 'Student',
+    attempts: rows.filter((r) => r.user_id === id && r.attempt_id).map((r) => ({ attempt_id: r.attempt_id!, attempt_no: r.attempt_no, status: r.status, not_counted: r.not_counted, percentage: r.percentage })),
+  });
+  const grantsOf = (id: string) => (grants.data ?? []).filter((x) => x.learner_id === id);
+  const toggle = (id: string) => setPicked((p) => { const n = new Set(p); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const refresh = () => { void refetch(); void grants.refetch(); setPicked(new Set()); };
+  const status = (r: Row) => {
+    if (r.status === 'not_started') return <Badge>Not started</Badge>;
+    if (r.status === 'void') return <Badge tone="red">Void</Badge>;
+    if (r.status === 'in_progress') return <Badge tone="brand">In progress</Badge>;
+    return <span>{r.submitted_at ? fmtDateTime(r.submitted_at) : '—'}{r.not_counted && <Badge tone="amber" className="ml-1.5">Not counted</Badge>}</span>;
+  };
   return (
     <div className="space-y-4">
+      {extra.preview && <Alert tone="warning" title="Preview — extra attempts are hidden from teachers">Only platform admins see these controls until “Extra attempts” is switched on in Usage limits & switches → New features.</Alert>}
       <div className="flex flex-wrap items-center gap-3">
-        <Badge>{done.length} submitted</Badge><Badge tone="amber">{rows.filter((r) => r.pending_manual).length} need marking</Badge>{avg != null && <Badge tone="brand">Average {avg}%</Badge>}
+        <Badge>{done.length} submitted</Badge><Badge tone="amber">{rows.filter((r) => r.pending_manual && !r.not_counted).length} need marking</Badge>{avg != null && <Badge tone="brand">Average {avg}%</Badge>}
         <span className="flex-1" />
+        {extra.visible && <Button size="sm" variant="secondary" disabled={!picked.size} onClick={() => setGrantFor([...picked].map(learner))}>Give another attempt{picked.size ? ` (${picked.size})` : ''}</Button>}
         {assessment.results_visibility === 'manual' && (assessment.results_released ? <Badge tone="green">Results released</Badge> : <Button size="sm" variant="success" onClick={async () => {
           const { data: n, error } = await supabase.rpc('release_results', { p_assessment: assessment.id });
           if (error) toast.error('Could not release', error.message); else { toast.success(`Results released to ${n} learner(s)`); onReleased(); void refetch(); }
         }}>Release results</Button>)}
-        <Button size="sm" variant="outline" disabled={!rows.length} onClick={() => downloadCsv(`${assessment.title}-results.csv`, rows.map((r) => ({ learner: r.learner_name, attempt: r.attempt_no, status: r.status, submitted_at: r.submitted_at ?? '', score: r.score ?? '', max: r.max_score ?? '', percent: r.percentage ?? '', passed: r.passed ?? '' })))}>Export CSV</Button>
+        <Button size="sm" variant="outline" disabled={!rows.length} onClick={() => downloadCsv(`${assessment.title}-results.csv`, rows.filter((r) => r.attempt_id).map((r) => ({ learner: r.learner_name, attempt: r.attempt_no, status: r.not_counted ? 'not counted' : r.status, submitted_at: r.submitted_at ?? '', score: r.score ?? '', max: r.max_score ?? '', percent: r.percentage ?? '', passed: r.passed ?? '' })))}>Export CSV</Button>
       </div>
-      <DataTable rows={rows} rowKey={(r) => r.attempt_id} empty={<EmptyState title="No attempts yet" />} columns={[
-        { key: 'n', header: 'Learner', primary: true, cell: (r) => r.learner_name },
-        { key: 'a', header: 'Attempt', cell: (r) => r.attempt_no },
-        { key: 's', header: 'Submitted', cell: (r) => (r.submitted_at ? fmtDateTime(r.submitted_at) : <Badge tone="brand">In progress</Badge>) },
-        { key: 'sc', header: 'Score', cell: (r) => (r.score == null ? '—' : `${Number(r.score)}/${Number(r.max_score)} (${Math.round(Number(r.percentage))}%)`) },
-        { key: 'r', header: 'Result', cell: (r) => (r.pending_manual ? <Badge tone="amber">Needs marking</Badge> : r.passed == null ? '—' : r.passed ? <Badge tone="green">Passed</Badge> : <Badge tone="red">Not passed</Badge>) },
-        { key: 'x', header: '', cell: (r) => r.status !== 'in_progress' && <Link to={`/teach/attempts/${r.attempt_id}`} className="inline-flex items-center gap-1 text-sm font-semibold text-brand-700"><Eye className="h-4 w-4" />{r.pending_manual ? 'Mark' : 'Review'}</Link> },
+      {extra.visible && <IntegrityNote />}
+      <DataTable rows={rows} rowKey={(r) => r.attempt_id ?? `none-${r.user_id}`} empty={<EmptyState title="No attempts yet" />} columns={[
+        ...(extra.visible ? [{ key: 'pick', header: <span className="sr-only">Select</span>, cell: (r: Row) => <input type="checkbox" className="h-4 w-4 accent-[var(--color-brand-600)]" aria-label={`Select ${r.learner_name}`} checked={picked.has(r.user_id)} onChange={() => toggle(r.user_id)} /> }] : []),
+        { key: 'n', header: 'Learner', primary: true, cell: (r) => <div className="min-w-0">{r.learner_name}{extra.visible && <GrantChip grants={grantsOf(r.user_id)} />}</div> },
+        { key: 'a', header: 'Attempt', cell: (r) => (r.attempt_id ? `${r.attempt_no} of ${r.allowed_attempts}` : `0 of ${r.allowed_attempts}`) },
+        { key: 's', header: 'Submitted', cell: status },
+        { key: 'sc', header: 'Score', cell: (r) => (r.score == null ? '—' : <span className={r.not_counted ? 'text-ink-400 line-through' : undefined}>{`${Number(r.score)}/${Number(r.max_score)} (${Math.round(Number(r.percentage))}%)`}</span>) },
+        { key: 'r', header: 'Result', cell: (r) => (r.not_counted || !r.attempt_id ? '—' : r.pending_manual ? <Badge tone="amber">Needs marking</Badge> : r.passed == null ? '—' : r.passed ? <Badge tone="green">Passed</Badge> : <Badge tone="red">Not passed</Badge>) },
+        { key: 'x', header: '', cell: (r) => (
+          <div className="flex flex-wrap items-center gap-3">
+            {r.attempt_id && !['in_progress', 'void'].includes(r.status) && <Link to={`/teach/attempts/${r.attempt_id}`} className="inline-flex items-center gap-1 text-sm font-semibold text-brand-700"><Eye className="h-4 w-4" />{r.pending_manual && !r.not_counted ? 'Mark' : 'Review'}</Link>}
+            {extra.visible && r.status === 'in_progress' && <button type="button" className="text-sm font-semibold text-red-600" onClick={() => setClosing(r)}>Close this attempt</button>}
+            {extra.visible && <button type="button" className="text-sm font-semibold text-brand-700" onClick={() => setGrantFor([learner(r.user_id)])}>Give another attempt</button>}
+          </div>
+        ) },
       ]} />
+      {extra.visible && <GrantLog grants={grants.data ?? []} />}
+      {grantFor && <GrantDialog open onOpenChange={(o) => !o && setGrantFor(null)} assessment={assessment} learners={grantFor} onDone={refresh} />}
+      <CloseAttemptDialog open={Boolean(closing)} onOpenChange={(o) => !o && setClosing(null)} attempt={closing?.attempt_id ? { attempt_id: closing.attempt_id, learner_name: closing.learner_name, attempt_no: closing.attempt_no } : null} onDone={refresh} />
     </div>
   );
 }
