@@ -14,6 +14,7 @@ Browser (React SPA, PWA)
 
 - **One application.** ProfJero Edu and EduPro share the codebase, database, auth and deployment. Entitlements (`plans`, `features`, `plan_features`, `subscriptions`) decide what is enabled.
 - **Security lives in the database.** Every table has RLS. Multi-step or privileged operations (enrolment, grading, certificates, school approval, role changes, entitlement grants, CSV import) are `SECURITY DEFINER` RPCs that re-check `auth.uid()`. The UI's route guards are only for user experience.
+- **Every new table states its grants explicitly.** Production gives new tables in `public` no automatic access for `anon`/`authenticated` (a project setting); migration 20261208000600 makes local and staging behave the same, so a missing grant fails the tests instead of failing for users. Pattern: `alter table … enable row level security; create policy …; revoke all on … from anon, authenticated; grant select on … to authenticated;` (writes only through `SECURITY DEFINER` RPCs unless a policy allows them).
 - **Trusted server work** (Cloudinary secret) runs in the Pages worker, never in the browser. Supabase Edge Functions are not used: the worker covers the one server-side need without duplicating it.
 
 ## Frontend layout

@@ -151,6 +151,9 @@ This task makes cheating harder, tells teachers when something suspicious happen
 - Full-screen request on Android and desktop. Leaving full screen counts as an event.
 - Hide the questions when the student leaves the quiz page; they reappear on return.
 - Warning on return: "You left the quiz (2 of 3). Your teacher can see this." After the limit the teacher chooses: warn only, or submit the attempt automatically.
+  - "Warn only" is the default. "Submit automatically" carries a clear caution in the settings: phone calls, low-battery pop-ups and notifications can pull a student out of the quiz without them meaning to.
+  - Brief leaves under 3 seconds (pulling down the notification bar, an accidental swipe) appear on the timeline but never count towards the leave limit. Leaves while offline never count either.
+  - Students are told before they start (approved wording): "This quiz records when you leave the page or try to copy. Some phones limit what a website can detect, so your teacher reviews every flag. Flags are never an automatic penalty." When the teacher chose "Submit automatically", the last sentence is replaced by the limit.
 
 **Event log per attempt** (table `attempt_events`: attempt_id, type, started_at, seconds, detail):
 
@@ -164,7 +167,7 @@ This task makes cheating harder, tells teachers when something suspicious happen
 | Rejoined after closing the app | New page load on the same attempt | Flag only |
 
 - Events are buffered on the phone and sent with the batched answer saves, so no extra requests. Max 200 events per attempt; deleted after 90 days.
-- Network issues show total minutes offline. The teacher sees "Network issue, 6 min offline" and a one-tap Give extra time / another attempt (uses 1.7). Answers typed while offline are kept on the phone and synced when the connection returns.
+- Network issues show total minutes offline. The teacher sees "Network issue, 6 min offline" and a one-tap Give extra time / another attempt (uses 1.7). Answers typed while offline are kept on the phone and synced when the connection returns. A student never loses work by going offline: unsent answers stay on the phone (also if the page closes), are sent the moment the connection returns, and Submit refuses to hand in while answers are still unsent.
 
 **Teacher alerts and live monitor:**
 - Live results (like Socrative's live results table): while the teacher has the assessment open, one request every 20 seconds shows each student's question number, status (Answering, Offline, Left the quiz, Submitted) and flag count. It stops when the teacher leaves the page.
@@ -180,6 +183,15 @@ This task makes cheating harder, tells teachers when something suspicious happen
 - In one-question-at-a-time mode, the server accepts an answer only for the current question, so skipping ahead or going back cannot be forced from the phone.
 - RLS and tests: learners can write events only for their own open attempt; only the class's teachers and admins can read events. Tests for each delivery mode, shuffle per student, the flag limit, and network events not counting against the student.
 - Free-tier cost: about 2 to 10 small event rows per attempt; the live monitor costs one request per 20 seconds only while a teacher watches.
+- Built in three steps behind one switch, `features.quiz_integrity`: **1.8a** integrity settings, question pools (drawn from the assessment's own questions), the event log and timeline; **1.8b** one question at a time; **1.8c** live monitor (teachers only, only while the tab is visible, its own switch, at least 20 seconds between requests) and alerts.
+
+### 1.9 Pagination for every data table
+Every table on the platform shows one page at a time instead of loading every row: less data on phones, lower egress.
+
+- One pager in the shared `DataTable`: Previous / Next, "1–25 of 140", the page number kept in the address so Back works.
+- Lists that grow (users, students, courses, results, submissions, question banks, subscriptions, support, attendance, reports) fetch only the current page from the server; their search and sort move to the server too. Short fixed-size lists page on the phone.
+- No extra requests per page load. Lab, lesson and code tables (truth tables, practicals) are content, not data lists, and stay as they are.
+- Built right after 1.8a, starting with the admin and teacher lists, in small pull requests (one area each) through staging. No feature switch: it changes how lists load, not what users can do.
 
 ## Phase 2 – Engagement (about 3 weeks)
 

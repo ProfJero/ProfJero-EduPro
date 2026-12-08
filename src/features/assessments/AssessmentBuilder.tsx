@@ -9,11 +9,13 @@ import { downloadCsv, errorMessage } from '@/lib/utils';
 import { BankQuestionPicker, qtypeLabel } from './QuestionBanks';
 import { CloseAttemptDialog, GrantChip, GrantDialog, GrantLog, IntegrityNote, useGrants, type Learner } from './ExtraAttempts';
 import { useFeature } from '@/lib/features';
+import { effectiveIntegrity, IntegrityFields, useIntegrityDefaults, type IntegritySettings } from './integrity';
 
 type A = {
   id: string; title: string; instructions: string; kind: string; course_id: string | null; class_id: string | null; opens_at: string | null; closes_at: string | null;
   duration_minutes: number | null; pass_mark_pct: number; max_attempts: number; shuffle_questions: boolean; shuffle_options: boolean;
   results_visibility: 'immediate' | 'after_close' | 'manual'; show_correct_answers: boolean; results_released: boolean; status: 'draft' | 'in_review' | 'published' | 'unpublished' | 'archived';
+  integrity?: Partial<IntegritySettings>;
 };
 type AQ = { question_id: string; position: number; marks_override: number | null; question: { prompt: string; type: string; marks: number } | null };
 
@@ -25,6 +27,8 @@ export function AssessmentBuilder() {
   const aQ = useQuery({ queryKey: ['assessment-edit', assessmentId], queryFn: async () => unwrap(await supabase.from('assessments').select('*').eq('id', assessmentId!).maybeSingle()) as A | null });
   const qsQ = useQuery({ queryKey: ['assessment-questions', assessmentId], queryFn: async () => unwrap(await supabase.from('assessment_questions').select('question_id, position, marks_override, question:questions(prompt, type, marks)').eq('assessment_id', assessmentId!).order('position')) as unknown as AQ[] });
   const [form, setForm] = useState<A | null>(null);
+  const integ = useFeature('quiz_integrity');
+  const integDefaults = useIntegrityDefaults();
   useEffect(() => { if (aQ.data) setForm(aQ.data); }, [aQ.data]);
   if (aQ.isLoading || !form) return aQ.isLoading ? <LoadingBlock /> : <EmptyState title="Assessment not found" />;
   const a = aQ.data!;
@@ -32,8 +36,9 @@ export function AssessmentBuilder() {
   const total = qs.reduce((s, q) => s + Number(q.marks_override ?? q.question?.marks ?? 0), 0);
   const refresh = () => { void qc.invalidateQueries({ queryKey: ['assessment-edit', assessmentId] }); void qc.invalidateQueries({ queryKey: ['assessment-questions', assessmentId] }); void qc.invalidateQueries({ queryKey: ['teacher-assessments'] }); };
   const saveSettings = async () => {
-    const { id: _id, ...rest } = form;
-    const { error } = await supabase.from('assessments').update({ ...rest, duration_minutes: rest.duration_minutes || null }).eq('id', a.id);
+    const { id: _id, integrity, ...rest } = form;
+    // Integrity is saved only by someone who can see it (the switch is on, or an admin previewing).
+    const { error } = await supabase.from('assessments').update({ ...rest, ...(integ.visible && integrity ? { integrity: integrity as never } : {}), duration_minutes: rest.duration_minutes || null }).eq('id', a.id);
     if (error) toast.error('Could not save', error.message); else { toast.success('Settings saved'); refresh(); }
   };
   const setStatus = async (status: A['status']) => {
@@ -99,7 +104,14 @@ export function AssessmentBuilder() {
             <Checkbox label="Shuffle question order for each learner" checked={form.shuffle_questions} onChange={(e) => f('shuffle_questions', e.target.checked)} />
             <Checkbox label="Shuffle answer options" checked={form.shuffle_options} onChange={(e) => f('shuffle_options', e.target.checked)} />
             <Checkbox label="Show correct answers & explanations with results" checked={form.show_correct_answers} onChange={(e) => f('show_correct_answers', e.target.checked)} />
-            <Alert tone="info">ProfJero Edu does not provide exam proctoring. Timers and attempt limits are enforced by the server.</Alert>
+            {integ.visible ? (
+              <section className="space-y-4 border-t border-ink-100 pt-5">
+                <div className="flex flex-wrap items-center gap-2"><h2 className="text-lg font-extrabold">Integrity</h2><span className="flex-1" />
+                  <button type="button" className="text-sm font-semibold text-brand-700" onClick={() => f('integrity', form.integrity?.pool_size ? { pool_size: form.integrity.pool_size } : {})}>Use the platform defaults</button></div>
+                <IntegrityFields preview={integ.preview} questionCount={qs.length} value={effectiveIntegrity(integDefaults, form.integrity)}
+                  onChange={(v) => f('integrity', v)} />
+              </section>
+            ) : <Alert tone="info">ProfJero Edu does not provide exam proctoring. Timers and attempt limits are enforced by the server.</Alert>}
             <Button onClick={saveSettings}>Save settings</Button>
           </CardBody></Card>
         ) },
@@ -109,11 +121,13 @@ export function AssessmentBuilder() {
   );
 }
 
-type Row = { attempt_id: string | null; user_id: string; learner_name: string; attempt_no: number; status: string; started_at: string | null; submitted_at: string | null; score: number | null; max_score: number | null; percentage: number | null; passed: boolean | null; pending_manual: boolean | null; not_counted: boolean; allowed_attempts: number };
+type Row = { attempt_id: string | null; user_id: string; learner_name: string; attempt_no: number; status: string; started_at: string | null; submitted_at: string | null; score: number | null; max_score: number | null; percentage: number | null; passed: boolean | null; pending_manual: boolean | null; not_counted: boolean; allowed_attempts: number;
+  flags?: number; leaves?: number; offline_minutes?: number; auto_reason?: string | null };
 
 function Results({ assessment, onReleased }: { assessment: A; onReleased: () => void }) {
   const toast = useToast();
   const extra = useFeature('extra_attempts');
+  const integ = useFeature('quiz_integrity');
   const { data, isLoading, refetch } = useQuery({ queryKey: ['assessment-results', assessment.id], queryFn: async () => unwrap(await supabase.rpc('assessment_results_overview', { p_assessment: assessment.id })) as Row[] });
   const g = useGrants(assessment.id, extra.visible);
   const grants = useQuery({ queryKey: g.key, queryFn: g.fn, enabled: g.enabled });
@@ -157,6 +171,14 @@ function Results({ assessment, onReleased }: { assessment: A; onReleased: () => 
         { key: 'a', header: 'Attempt', cell: (r) => (r.attempt_id ? `${r.attempt_no} of ${r.allowed_attempts}` : `0 of ${r.allowed_attempts}`) },
         { key: 's', header: 'Submitted', cell: status },
         { key: 'sc', header: 'Score', cell: (r) => (r.score == null ? '—' : <span className={r.not_counted ? 'text-ink-400 line-through' : undefined}>{`${Number(r.score)}/${Number(r.max_score)} (${Math.round(Number(r.percentage))}%)`}</span>) },
+        ...(integ.visible ? [{ key: 'flags', header: 'Integrity', cell: (r: Row) => (!r.attempt_id ? '—' : (
+          <div className="flex flex-wrap items-center gap-1.5" data-testid="integrity-cell">
+            {r.flags ? <Badge tone="amber">{r.flags} flag{r.flags === 1 ? '' : 's'}</Badge> : <Badge tone="green">No flags</Badge>}
+            {r.auto_reason === 'leave_limit' && <Badge tone="red">Submitted at the leave limit</Badge>}
+            {(r.offline_minutes ?? 0) > 0 && <Badge tone="brand">Network issue, {r.offline_minutes} min offline</Badge>}
+            {(r.offline_minutes ?? 0) > 0 && extra.visible && <button type="button" className="text-xs font-semibold text-brand-700" onClick={() => setGrantFor([learner(r.user_id)])}>Give extra time / another attempt</button>}
+          </div>
+        )) }] : []),
         { key: 'r', header: 'Result', cell: (r) => (r.not_counted || !r.attempt_id ? '—' : r.pending_manual ? <Badge tone="amber">Needs marking</Badge> : r.passed == null ? '—' : r.passed ? <Badge tone="green">Passed</Badge> : <Badge tone="red">Not passed</Badge>) },
         { key: 'x', header: '', cell: (r) => (
           <div className="flex flex-wrap items-center gap-3">

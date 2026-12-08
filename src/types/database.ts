@@ -231,14 +231,14 @@ isOneToOne: false
                   ]
                 },"assessment_attempts": {
                   Row: {
-                    "assessment_id": string,"attempt_no": number,"auto_submitted": boolean,"closed_by": string | null,"deadline_at": string | null,"id": string,"not_counted": boolean,"not_counted_result": Json | null,"question_order": (string)[],"started_at": string,"status": string,"submitted_at": string | null,"user_id": string
+                    "assessment_id": string,"attempt_no": number,"auto_reason": string | null,"auto_submitted": boolean,"closed_by": string | null,"deadline_at": string | null,"id": string,"not_counted": boolean,"not_counted_result": Json | null,"question_order": (string)[],"started_at": string,"status": string,"submitted_at": string | null,"user_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "assessment_id": string,"attempt_no": number,"auto_submitted"?: boolean,"closed_by"?: string | null,"deadline_at"?: string | null,"id"?: string,"not_counted"?: boolean,"not_counted_result"?: Json | null,"question_order"?: (string)[],"started_at"?: string,"status"?: string,"submitted_at"?: string | null,"user_id": string
+                    "assessment_id": string,"attempt_no": number,"auto_reason"?: string | null,"auto_submitted"?: boolean,"closed_by"?: string | null,"deadline_at"?: string | null,"id"?: string,"not_counted"?: boolean,"not_counted_result"?: Json | null,"question_order"?: (string)[],"started_at"?: string,"status"?: string,"submitted_at"?: string | null,"user_id": string
                   }
                   Update: {
-                    "assessment_id"?: string,"attempt_no"?: number,"auto_submitted"?: boolean,"closed_by"?: string | null,"deadline_at"?: string | null,"id"?: string,"not_counted"?: boolean,"not_counted_result"?: Json | null,"question_order"?: (string)[],"started_at"?: string,"status"?: string,"submitted_at"?: string | null,"user_id"?: string
+                    "assessment_id"?: string,"attempt_no"?: number,"auto_reason"?: string | null,"auto_submitted"?: boolean,"closed_by"?: string | null,"deadline_at"?: string | null,"id"?: string,"not_counted"?: boolean,"not_counted_result"?: Json | null,"question_order"?: (string)[],"started_at"?: string,"status"?: string,"submitted_at"?: string | null,"user_id"?: string
                   }
                   Relationships: [
                     {
@@ -303,14 +303,14 @@ isOneToOne: true
                   ]
                 },"assessments": {
                   Row: {
-                    "class_id": string | null,"closes_at": string | null,"course_id": string | null,"created_at": string,"created_by": string,"duration_minutes": number | null,"id": string,"instructions": string,"kind": string,"max_attempts": number,"opens_at": string | null,"pass_mark_pct": number,"results_released": boolean,"results_visibility": Database["public"]['Enums']["results_visibility"],"show_correct_answers": boolean,"shuffle_options": boolean,"shuffle_questions": boolean,"status": Database["public"]['Enums']["content_status"],"title": string,"updated_at": string,"weight": number
+                    "class_id": string | null,"closes_at": string | null,"course_id": string | null,"created_at": string,"created_by": string,"duration_minutes": number | null,"id": string,"instructions": string,"integrity": NonNullable<Json>,"kind": string,"max_attempts": number,"opens_at": string | null,"pass_mark_pct": number,"results_released": boolean,"results_visibility": Database["public"]['Enums']["results_visibility"],"show_correct_answers": boolean,"shuffle_options": boolean,"shuffle_questions": boolean,"status": Database["public"]['Enums']["content_status"],"title": string,"updated_at": string,"weight": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "class_id"?: string | null,"closes_at"?: string | null,"course_id"?: string | null,"created_at"?: string,"created_by": string,"duration_minutes"?: number | null,"id"?: string,"instructions"?: string,"kind"?: string,"max_attempts"?: number,"opens_at"?: string | null,"pass_mark_pct"?: number,"results_released"?: boolean,"results_visibility"?: Database["public"]['Enums']["results_visibility"],"show_correct_answers"?: boolean,"shuffle_options"?: boolean,"shuffle_questions"?: boolean,"status"?: Database["public"]['Enums']["content_status"],"title": string,"updated_at"?: string,"weight"?: number
+                    "class_id"?: string | null,"closes_at"?: string | null,"course_id"?: string | null,"created_at"?: string,"created_by": string,"duration_minutes"?: number | null,"id"?: string,"instructions"?: string,"integrity"?: NonNullable<Json>,"kind"?: string,"max_attempts"?: number,"opens_at"?: string | null,"pass_mark_pct"?: number,"results_released"?: boolean,"results_visibility"?: Database["public"]['Enums']["results_visibility"],"show_correct_answers"?: boolean,"shuffle_options"?: boolean,"shuffle_questions"?: boolean,"status"?: Database["public"]['Enums']["content_status"],"title": string,"updated_at"?: string,"weight"?: number
                   }
                   Update: {
-                    "class_id"?: string | null,"closes_at"?: string | null,"course_id"?: string | null,"created_at"?: string,"created_by"?: string,"duration_minutes"?: number | null,"id"?: string,"instructions"?: string,"kind"?: string,"max_attempts"?: number,"opens_at"?: string | null,"pass_mark_pct"?: number,"results_released"?: boolean,"results_visibility"?: Database["public"]['Enums']["results_visibility"],"show_correct_answers"?: boolean,"shuffle_options"?: boolean,"shuffle_questions"?: boolean,"status"?: Database["public"]['Enums']["content_status"],"title"?: string,"updated_at"?: string,"weight"?: number
+                    "class_id"?: string | null,"closes_at"?: string | null,"course_id"?: string | null,"created_at"?: string,"created_by"?: string,"duration_minutes"?: number | null,"id"?: string,"instructions"?: string,"integrity"?: NonNullable<Json>,"kind"?: string,"max_attempts"?: number,"opens_at"?: string | null,"pass_mark_pct"?: number,"results_released"?: boolean,"results_visibility"?: Database["public"]['Enums']["results_visibility"],"show_correct_answers"?: boolean,"shuffle_options"?: boolean,"shuffle_questions"?: boolean,"status"?: Database["public"]['Enums']["content_status"],"title"?: string,"updated_at"?: string,"weight"?: number
                   }
                   Relationships: [
                     {
@@ -396,6 +396,26 @@ isOneToOne: false
       columns: ["question_id"]
 isOneToOne: false
       referencedRelation: "questions"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"attempt_events": {
+                  Row: {
+                    "attempt_id": string,"client_id": string | null,"counts": boolean,"created_at": string,"detail": string | null,"id": number,"seconds": number,"started_at": string,"type": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "attempt_id": string,"client_id"?: string | null,"counts"?: boolean,"created_at"?: string,"detail"?: string | null,"id"?: never,"seconds"?: number,"started_at": string,"type": string
+                  }
+                  Update: {
+                    "attempt_id"?: string,"client_id"?: string | null,"counts"?: boolean,"created_at"?: string,"detail"?: string | null,"id"?: never,"seconds"?: number,"started_at"?: string,"type"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "attempt_events_attempt_id_fkey"
+      columns: ["attempt_id"]
+isOneToOne: false
+      referencedRelation: "assessment_attempts"
       referencedColumns: ["id"]
     }
                   ]
@@ -2223,7 +2243,7 @@ isOneToOne: false
                            },
 "assessment_results_overview":
 { Args: { "p_assessment": string }; Returns: {
-              "allowed_attempts": number,"attempt_id": string,"attempt_no": number,"learner_name": string,"max_score": number,"not_counted": boolean,"passed": boolean,"pending_manual": boolean,"percentage": number,"score": number,"started_at": string,"status": string,"submitted_at": string,"user_id": string
+              "allowed_attempts": number,"attempt_id": string,"attempt_no": number,"auto_reason": string,"flags": number,"learner_name": string,"leaves": number,"max_score": number,"not_counted": boolean,"offline_minutes": number,"passed": boolean,"pending_manual": boolean,"percentage": number,"score": number,"started_at": string,"status": string,"submitted_at": string,"user_id": string
             }[]
                            },
 "assign_group_member":
@@ -2498,6 +2518,9 @@ isOneToOne: false
                            },
 "save_lesson_content":
 { Args: { "p_blocks": Json,"p_lesson": string,"p_revision_note"?: string,"p_summary": string,"p_title": string }; Returns: string
+                           },
+"save_progress":
+{ Args: { "p_answers"?: Json,"p_attempt": string,"p_events"?: Json }; Returns: Json
                            },
 "save_question":
 { Args: { "p": Json,"p_bank": string,"p_question": string }; Returns: string

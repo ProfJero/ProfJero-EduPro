@@ -176,3 +176,92 @@ test('1.7 Extra attempts: teacher closes a stuck attempt, grants two students an
   await expect(o.getByTestId('feature-extra_attempts')).not.toBeChecked();
   await tc.close(); await oc.close(); await sc.close();
 });
+
+test('1.8a Quiz integrity: notice, watermark, short and long leaves, blocked copy, offline answers kept, teacher timeline', async ({ browser }) => {
+  const QUIZ = '00000000-0000-4000-e181-000000000001';
+  const Q1 = '00000000-0000-4000-e181-000000000011'; const Q2 = '00000000-0000-4000-e181-000000000012';
+  const pg = (await import('pg')).default;
+  const db = new pg.Client({ connectionString: process.env.DB_URL ?? 'postgresql://postgres:postgres@127.0.0.1:54322/postgres' });
+  await db.connect();
+  await db.query(`
+    insert into public.question_banks (id, title, owner_id) values ('00000000-0000-4000-e181-000000000002', 'E2E integrity bank', '00000000-0000-4000-a000-000000000006');
+    insert into public.questions (id, bank_id, type, prompt) values ('${Q1}', '00000000-0000-4000-e181-000000000002', 'short_answer', 'What is 2 + 2?'), ('${Q2}', '00000000-0000-4000-e181-000000000002', 'short_answer', 'What is 3 + 3?');
+    insert into public.question_answer_keys (question_id, answer) values ('${Q1}', '{"accepted": ["4"]}'), ('${Q2}', '{"accepted": ["6"]}');
+    insert into public.assessments (id, title, class_id, status, max_attempts, duration_minutes, closes_at, results_visibility, created_by, integrity)
+      values ('${QUIZ}', 'Integrity quiz (E2E)', '00000000-0000-4000-c000-000000000010', 'published', 1, 20, now() + interval '1 day', 'immediate', '00000000-0000-4000-a000-000000000006', '{"leave_limit": 2}');
+    insert into public.assessment_questions (assessment_id, question_id, position) values ('${QUIZ}', '${Q1}', 0), ('${QUIZ}', '${Q2}', 1);
+    update public.platform_settings set value = 'true' where key = 'features.quiz_integrity';`);
+
+  // The student, on a phone.
+  const sc = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const s = await sc.newPage();
+  const { login } = await import('./helpers');
+  await login(s, 'student@profjero.test');
+  await s.goto(`/learn/assessments/${QUIZ}`);
+  await expect(s.getByText('This quiz records when you leave the page or try to copy.')).toBeVisible();
+  await expect(s.getByText('Flags are never an automatic penalty.')).toBeVisible();
+  await s.getByRole('button', { name: 'Start assessment' }).click();
+  await expect(s).toHaveURL(/\/learn\/assessments\/attempt\//);
+  const attemptId = s.url().split('/').pop()!;
+  await expect(s.getByTestId('watermark')).toBeAttached();
+  await expect(s.getByTestId('watermark')).toContainText('Kofi Appiah');
+  await s.getByPlaceholder('Type your answer').fill('4');
+
+  const setVisibility = (state: 'hidden' | 'visible') => s.evaluate((st) => {
+    Object.defineProperty(document, 'visibilityState', { value: st, configurable: true });
+    Object.defineProperty(document, 'hidden', { value: st === 'hidden', configurable: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, state);
+  // A quick glance at a notification: recorded, no warning.
+  await setVisibility('hidden');
+  await expect(s.getByTestId('questions-hidden')).toBeVisible();
+  await setVisibility('visible');
+  await expect(s.getByTestId('questions-hidden')).toHaveCount(0);
+  await s.waitForTimeout(400);
+  await expect(s.getByTestId('leave-warning')).toHaveCount(0);
+  // Away for 10 seconds: counts, and the student is warned.
+  await setVisibility('hidden');
+  await s.evaluate((id) => { const k = `pje:left:${id}`; const v = JSON.parse(localStorage.getItem(k)!); v.at -= 10_000; localStorage.setItem(k, JSON.stringify(v)); }, attemptId);
+  await setVisibility('visible');
+  await expect(s.getByText('You left the quiz (1 of 2)')).toBeVisible();
+  await expect(s.getByText('Your teacher can see this.')).toBeVisible();
+  await s.getByTestId('back-to-quiz').click();
+  // Copying is blocked.
+  expect(await s.evaluate(() => document.dispatchEvent(new Event('copy', { cancelable: true })))).toBe(false);
+
+  // The network drops: the answer is kept on the phone and sent when it returns.
+  await s.getByRole('button', { name: 'Next' }).click();
+  await sc.setOffline(true);
+  await s.getByPlaceholder('Type your answer').fill('6');
+  await s.getByRole('button', { name: 'Previous' }).click();
+  await expect(s.getByTestId('offline-note')).toBeVisible();
+  await s.waitForTimeout(2000);
+  expect(await s.evaluate((id) => localStorage.getItem(`pje:attempt:${id}`), attemptId)).toContain('"6"');
+  await sc.setOffline(false);
+  await expect(s.getByTestId('offline-note')).toHaveCount(0);
+  await expect.poll(async () => (await db.query(`select response->>'text' t from public.attempt_answers where attempt_id = $1 and question_id = $2`, [attemptId, Q2])).rows[0]?.t, { timeout: 15_000 }).toBe('6');
+  await s.getByRole('button', { name: 'Submit' }).first().click();
+  await s.getByRole('button', { name: 'Submit now' }).click();
+  await expect(s.getByText('Score 2 / 2')).toBeVisible();
+
+  // The class teacher sees the flags and the timeline, with network issues kept apart.
+  const { page: t, ctx: tc } = await asUser(browser, 'schoolteacher@profjero.test');
+  await t.goto(`/teach/assessments/${QUIZ}?tab=results`);
+  const cell = t.getByTestId('integrity-cell').first();
+  await expect(cell).toContainText('2 flags');
+  await expect(cell).toContainText(/Network issue, \d+ min offline/);
+  await t.goto(`/teach/attempts/${attemptId}`);
+  const tl = t.getByTestId('integrity-timeline');
+  await expect(tl).toContainText('Left the quiz');
+  await expect(tl).toContainText('Under 3 s — not counted');
+  await expect(tl).toContainText('Tried to copy or paste');
+  await expect(tl).toContainText('Network issues (never count against the student)');
+  await expect(tl).toContainText('Connection lost');
+  await t.goto(`/teach/assessments/${QUIZ}?tab=settings`);
+  await expect(t.getByText('some flags can be blocked or missed')).toBeVisible();
+  await expect(t.getByText('Caution about submitting automatically')).toBeVisible();
+
+  await db.query(`update public.platform_settings set value = 'false' where key = 'features.quiz_integrity'`);
+  await db.end();
+  await sc.close(); await tc.close();
+});

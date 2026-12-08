@@ -3,6 +3,8 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { CalendarClock, ClipboardCheck, Clock, Repeat, Target, Trophy } from 'lucide-react';
 import { Alert, Badge, Button, Card, CardBody, DataTable, EmptyState, LoadingBlock, PageHeader, Tabs, useToast } from '@/components/ui';
+import { useFeature } from '@/lib/features';
+import { effectiveIntegrity, StudentNotice, useIntegrityDefaults, type IntegritySettings } from './integrity';
 import { supabase, unwrap } from '@/lib/supabase';
 import { fmtDateTime } from '@/lib/dates';
 import { errorMessage } from '@/lib/utils';
@@ -40,6 +42,8 @@ export function AssessmentStart() {
   const nav = useNavigate();
   const toast = useToast();
   const [starting, setStarting] = useState(false);
+  const integrityOn = useFeature('quiz_integrity').on;
+  const integDefaults = useIntegrityDefaults();
   const { data: a, isLoading } = useQuery({
     queryKey: ['assessment', assessmentId],
     queryFn: async () => unwrap(await supabase.from('assessments').select(ASSESSMENT_SELECT).eq('id', assessmentId!).maybeSingle()) as unknown as AssessmentRow | null,
@@ -69,6 +73,7 @@ export function AssessmentStart() {
           {grant && <Alert tone="success" title={`Your teacher gave you ${grant.extra_attempts === 1 ? 'an extra attempt' : `${grant.extra_attempts} extra attempts`}`}>{grant.reason}{grant.close_at && closesAt === grant.close_at ? ` · your deadline is ${fmtDateTime(grant.close_at)}` : ''}{grant.extra_minutes && a.duration_minutes ? ` · ${grant.extra_minutes} min extra time` : ''}</Alert>}
           {a.instructions && <div><h2 className="font-bold">Instructions</h2><p className="mt-1 whitespace-pre-wrap text-ink-700">{a.instructions}</p></div>}
           {qCount.data != null && <p className="text-sm text-ink-500">{qCount.data} question{qCount.data === 1 ? '' : 's'} · your answers save automatically as you go.</p>}
+          {integrityOn && canStart && <StudentNotice s={effectiveIntegrity(integDefaults, a.integrity as Partial<IntegritySettings> | null)} />}
           {a.duration_minutes && <Alert tone="warning">Once you start, the timer keeps running even if you close the page. Your attempt is submitted automatically when time runs out.</Alert>}
           {win === 'not_open' && <Alert tone="info">This assessment opens {fmtDateTime(a.opens_at)}.</Alert>}
           {win === 'closed' && <Alert tone="info">This assessment has closed.</Alert>}

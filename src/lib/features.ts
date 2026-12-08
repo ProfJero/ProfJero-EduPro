@@ -4,6 +4,7 @@ import { useAuth } from '@/features/authentication/AuthProvider';
 /** Phase 1+ feature switches (`features.<name>` in platform_settings, off by default).
  *  They arrive with my_context, so checking one costs no extra request. */
 export const FEATURES = {
+  quiz_integrity: { name: 'Quiz integrity', task: '1.8a', description: 'Question pools, copy blocking, watermark, leave warnings, and a timeline of what happened in each attempt for teachers. Events ride on the answer saves: no extra requests; 2–10 small rows per attempt, kept 90 days.' },
   extra_attempts: { name: 'Extra attempts', task: '1.7', description: 'Teachers give a student another attempt, a new deadline or extra time (with a reason), and close stuck attempts. A few rows per grant.' },
   grade_history: { name: 'Grade history', task: '1.1', description: 'Learners see every released result over time, with a chart per course. One request per 20 results; no new data stored.' },
   computing_sims: { name: 'Computing Lab', task: '1.5', description: 'Logic gates, the Fetch–Decode–Execute–Store cycle and a number converter. Runs on the phone; no data stored.' },

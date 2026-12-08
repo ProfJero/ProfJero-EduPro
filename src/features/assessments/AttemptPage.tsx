@@ -7,6 +7,8 @@ import { supabase, unwrap } from '@/lib/supabase';
 import { cn, errorMessage } from '@/lib/utils';
 import { fmtDateTime } from '@/lib/dates';
 import { env } from '@/lib/env';
+import { useFeature } from '@/lib/features';
+import { FullscreenPrompt, HiddenQuestions, IntegrityTimeline, LeaveWarning, newId, useIntegrityRecorder, Watermark, type AttemptEvent, type AttemptIntegrity, type PendingEvent } from './integrity';
 
 export type AttemptQuestion = {
   id: string; type: string; prompt: string; marks: number; options: { id: string; label: string }[];
@@ -14,11 +16,16 @@ export type AttemptQuestion = {
   response: Record<string, unknown>; awarded_marks?: number | null; is_correct?: boolean | null; needs_manual?: boolean; feedback?: string | null; explanation?: string | null; answer_key?: Record<string, unknown> | null;
 };
 export type AttemptPayload = {
-  attempt: { id: string; status: string; attempt_no: number; started_at: string; deadline_at: string | null; submitted_at: string | null; auto_submitted: boolean; user_id: string; learner_name: string; not_counted?: boolean; void?: boolean };
+  attempt: { id: string; status: string; attempt_no: number; started_at: string; deadline_at: string | null; submitted_at: string | null; auto_submitted: boolean; user_id: string; learner_name: string; not_counted?: boolean; void?: boolean; auto_reason?: 'leave_limit' | null };
   assessment: { id: string; title: string; instructions: string; kind: string; pass_mark_pct: number; max_attempts: number; closes_at: string | null; results_visibility: string; course_id: string | null; class_id: string | null };
   server_now: string; released: boolean; is_manager: boolean; questions: AttemptQuestion[];
   result: { score: number; max_score: number; percentage: number; passed: boolean; pending_manual: boolean; not_counted?: boolean } | null;
+  /** 1.8a: the student's own settings and leave count (only while quiz integrity is on). */
+  integrity?: AttemptIntegrity;
+  /** 1.8a: the timeline, for the class's teachers and admins only. */
+  events?: AttemptEvent[];
 };
+type SaveResult = { saved_at: string; leaves: number; flags: number; closed: boolean; submitted: boolean; message: string | null };
 
 export function useAttempt(attemptId?: string) {
   return useQuery({
@@ -55,33 +62,65 @@ function TakeAttempt({ payload }: { payload: AttemptPayload }) {
 
   // Phase 0.4: answers are kept on the phone and sent in batches — every 5 changed answers,
   // on question change, when the page is hidden and on submit. The server timer stays in charge.
+  // 1.8a: integrity events ride along in the same call (save_progress); nothing is lost offline:
+  // unsent answers and events stay on the phone and go as soon as the connection returns.
   const storeKey = `pje:attempt:${attempt.id}`;
+  const eventsKey = `pje:attempt-events:${attempt.id}`;
+  const integ = payload.integrity ?? null;
   const token = useRef<string | null>(null);
   const sending = useRef<Promise<void> | null>(null);
+  const events = useRef<PendingEvent[]>((() => { try { return JSON.parse(localStorage.getItem(eventsKey) ?? '[]') as PendingEvent[]; } catch { return []; } })());
+  const offlineSince = useRef<number | null>(typeof navigator !== 'undefined' && !navigator.onLine ? Date.now() : null);
+  const [online, setOnline] = useState(() => typeof navigator === 'undefined' || navigator.onLine);
+  const [leaves, setLeaves] = useState(integ?.leaves ?? 0);
+  const [warn, setWarn] = useState(false);
   const persist = () => { try { localStorage.setItem(storeKey, JSON.stringify(pending.current)); } catch { /* storage full or blocked */ } };
+  const persistEvents = () => { try { localStorage.setItem(eventsKey, JSON.stringify(events.current)); } catch { /* ignore */ } };
+  const forget = () => { for (const k of [storeKey, eventsKey, `pje:left:${attempt.id}`, `pje:seen:${attempt.id}`]) { try { localStorage.removeItem(k); } catch { /* ignore */ } } };
+  const record = (e: Omit<PendingEvent, 'id'>) => {
+    if (!integ) return;
+    events.current = [...events.current, { id: newId(), ...e }].slice(-200);
+    persistEvents();
+  };
+  const endOffline = () => {
+    if (offlineSince.current == null) return;
+    const at = offlineSince.current; offlineSince.current = null;
+    record({ type: 'offline', at: new Date(at).toISOString(), seconds: Math.max(1, Math.round((Date.now() - at) / 1000)) });
+  };
 
   const flushAll = useCallback(async (): Promise<void> => {
     if (sending.current) await sending.current;
     const batch = pending.current;
-    if (!Object.keys(batch).length) return;
+    const evs = events.current.slice(0, 50);
+    if (!Object.keys(batch).length && !evs.length) return;
     pending.current = {};
     setSaveState('saving');
     sending.current = (async () => {
-      const { error } = await supabase.rpc('save_answers', { p_attempt: attempt.id, p_answers: batch as never });
+      const { data, error } = await supabase.rpc('save_progress', { p_attempt: attempt.id, p_answers: batch as never, p_events: evs as never });
       if (error) {
-        setSaveState('error');
-        if (/submitted|Time is up/i.test(error.message)) {
-          toast.info('Attempt submitted', error.message);
-          try { localStorage.removeItem(storeKey); } catch { /* ignore */ }
-          void qc.invalidateQueries({ queryKey: ['attempt', attempt.id] });
-        } else {
-          pending.current = { ...batch, ...pending.current }; // keep for the next try
-          persist();
-        }
-      } else {
-        setSaveState('saved');
+        pending.current = { ...batch, ...pending.current }; // keep for the next try
         persist();
+        setSaveState('error');
+        // No answer from the server while the page is open = a network problem, never the student's fault.
+        if (!error.code && offlineSince.current == null) offlineSince.current = Date.now();
+        return;
       }
+      const sent = new Set(evs.map((e) => e.id));
+      events.current = events.current.filter((e) => !sent.has(e.id));
+      persistEvents();
+      if (navigator.onLine) endOffline();
+      const r = data as unknown as SaveResult;
+      if (integ) setLeaves(r.leaves);
+      if (r.closed) {
+        toast.info(r.submitted ? 'Quiz submitted' : 'Attempt submitted', r.message ?? undefined);
+        forget();
+        void qc.invalidateQueries({ queryKey: ['attempt', attempt.id] });
+        void qc.invalidateQueries({ queryKey: ['my-assessments'] });
+        return;
+      }
+      setSaveState('saved');
+      persist();
+      if (events.current.length) setTimeout(() => void flushAll(), 0); // e.g. the "connection lost" note just recorded
     })();
     await sending.current;
     sending.current = null;
@@ -96,6 +135,14 @@ function TakeAttempt({ payload }: { payload: AttemptPayload }) {
     if (Object.keys(pending.current).length >= 5) void flushAll();
   };
 
+  const rec = useIntegrityRecorder({
+    attemptId: attempt.id, s: integ, record,
+    onReturn: (counts) => {
+      if (counts) { setLeaves((l) => l + 1); setWarn(true); }
+      void flushAll();
+    },
+  });
+
   // Restore answers that were not sent (e.g. the phone lost signal or the tab closed).
   useEffect(() => {
     try {
@@ -105,9 +152,9 @@ function TakeAttempt({ payload }: { payload: AttemptPayload }) {
       if (Object.keys(keep).length) {
         pending.current = { ...keep, ...pending.current };
         setAnswers((a) => ({ ...a, ...keep }));
-        void flushAll();
       }
     } catch { /* ignore */ }
+    if (Object.keys(pending.current).length || events.current.length) void flushAll();
     void supabase.auth.getSession().then(({ data }) => { token.current = data.session?.access_token ?? null; });
     const { data: sub } = supabase.auth.onAuthStateChange((_e, sess) => { token.current = sess?.access_token ?? null; });
     // Send when the learner switches app or locks the phone; keepalive survives the page closing.
@@ -116,30 +163,53 @@ function TakeAttempt({ payload }: { payload: AttemptPayload }) {
     };
     const onPageHide = () => {
       const batch = pending.current;
-      if (!Object.keys(batch).length || !token.current) return;
+      const evs = events.current.slice(0, 50);
+      if ((!Object.keys(batch).length && !evs.length) || !token.current) return;
       try {
-        void fetch(`${env.supabaseUrl}/rest/v1/rpc/save_answers`, {
+        void fetch(`${env.supabaseUrl}/rest/v1/rpc/save_progress`, {
           method: 'POST', keepalive: true,
           headers: { apikey: env.supabaseAnonKey, authorization: `Bearer ${token.current}`, 'content-type': 'application/json' },
-          body: JSON.stringify({ p_attempt: attempt.id, p_answers: batch }),
+          body: JSON.stringify({ p_attempt: attempt.id, p_answers: batch, p_events: evs }),
         });
       } catch { /* the local copy is restored next time */ }
     };
-    const safety = setInterval(() => { if (Object.keys(pending.current).length) void flushAll(); }, 60_000);
+    // Back online: send what was kept on the phone straight away.
+    const onOnline = () => { setOnline(true); void flushAll(); };
+    const onOffline = () => { setOnline(false); if (offlineSince.current == null) offlineSince.current = Date.now(); };
+    const safety = setInterval(() => { if (Object.keys(pending.current).length || events.current.length) void flushAll(); }, 60_000);
     document.addEventListener('visibilitychange', onHide);
     window.addEventListener('pagehide', onPageHide);
-    return () => { clearInterval(safety); sub.subscription.unsubscribe(); document.removeEventListener('visibilitychange', onHide); window.removeEventListener('pagehide', onPageHide); };
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      clearInterval(safety); sub.subscription.unsubscribe();
+      document.removeEventListener('visibilitychange', onHide); window.removeEventListener('pagehide', onPageHide);
+      window.removeEventListener('online', onOnline); window.removeEventListener('offline', onOffline);
+    };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [attempt.id]);
 
-  const submit = useCallback(async () => {
+  const submit = useCallback(async (auto = false) => {
     setSubmitting(true);
     await flushAll();
+    // Never submit over answers that haven't reached the server.
+    if (Object.keys(pending.current).length) {
+      if (!auto) {
+        setSubmitting(false);
+        setConfirm(false);
+        return toast.error('Not submitted yet', 'Your answers are kept on this phone but could not be sent. Check your connection, then press Submit again.');
+      }
+      // Time is up: keep trying during the server's grace period before handing in.
+      for (let k = 0; k < 3 && Object.keys(pending.current).length; k++) {
+        await new Promise((r) => setTimeout(r, 6000));
+        await flushAll();
+      }
+    }
     const { error } = await supabase.rpc('submit_attempt', { p_attempt: attempt.id });
     setSubmitting(false);
     setConfirm(false);
     if (error) return toast.error('Submission failed', errorMessage(error));
-    try { localStorage.removeItem(storeKey); } catch { /* ignore */ }
+    forget();
     toast.success('Submitted', 'Your answers have been submitted.');
     void qc.invalidateQueries({ queryKey: ['attempt', attempt.id] });
     void qc.invalidateQueries({ queryKey: ['my-assessments'] });
@@ -154,18 +224,18 @@ function TakeAttempt({ payload }: { payload: AttemptPayload }) {
       setLeft(ms);
       if (ms <= 0) {
         clearInterval(t);
-        void submit();
+        void submit(true);
       }
     }, 1000);
     return () => clearInterval(t);
   }, [deadline, skew, submit]);
 
   useEffect(() => {
-    const warn = (e: BeforeUnloadEvent) => {
+    const warnUnload = (e: BeforeUnloadEvent) => {
       if (Object.keys(pending.current).length && !navigator.onLine) e.preventDefault();
     };
-    window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
+    window.addEventListener('beforeunload', warnUnload);
+    return () => window.removeEventListener('beforeunload', warnUnload);
   }, []);
 
   const q = questions[i];
@@ -184,9 +254,17 @@ function TakeAttempt({ payload }: { payload: AttemptPayload }) {
         </div>
       </div>
 
+      {(!online || saveState === 'error') && (
+        <Alert tone="warning" className="mb-4" title={online ? 'Saving is not working right now' : 'You are offline'}>
+          <span data-testid="offline-note">Your answers are kept on this phone and sent automatically when the connection returns. Keep this page open if you can; if it closes, open the quiz again on this phone.</span>
+        </Alert>
+      )}
+      {rec.showFullscreenPrompt && <div className="mb-4"><FullscreenPrompt onEnter={rec.enterFullscreen} /></div>}
+
       <div className="grid gap-6 lg:grid-cols-[1fr_14rem]">
-        <Card>
-          <CardBody className="space-y-5">
+        <Card className={cn('relative overflow-hidden', integ?.block_copy && 'pje-protect')}>
+          {integ?.watermark && <Watermark name={attempt.learner_name} />}
+          {rec.away ? <HiddenQuestions /> : <CardBody className="space-y-5">
             <div className="flex items-start justify-between gap-3">
               <p className="text-xs font-bold uppercase tracking-wider text-brand-600">Question {i + 1} · {Number(q.marks)} mark{Number(q.marks) === 1 ? '' : 's'}</p>
               <button onClick={() => setFlags((f) => { const n = new Set(f); if (n.has(q.id)) n.delete(q.id); else n.add(q.id); return n; })} className={cn('inline-flex items-center gap-1 text-xs font-semibold', flags.has(q.id) ? 'text-sun-700' : 'text-ink-400 hover:text-ink-700')} aria-pressed={flags.has(q.id)}><Flag className="h-3.5 w-3.5" />{flags.has(q.id) ? 'Flagged' : 'Flag for review'}</button>
@@ -197,7 +275,7 @@ function TakeAttempt({ payload }: { payload: AttemptPayload }) {
               <Button variant="outline" disabled={i === 0} onClick={() => { void flushAll(); setI(i - 1); }} leftIcon={<ChevronLeft className="h-4 w-4" />}>Previous</Button>
               {i < questions.length - 1 ? <Button onClick={() => { void flushAll(); setI(i + 1); }}>Next<ChevronRight className="h-4 w-4" /></Button> : <Button variant="success" onClick={() => setConfirm(true)}>Review & submit</Button>}
             </div>
-          </CardBody>
+          </CardBody>}
         </Card>
         <nav aria-label="Questions" className="card h-fit p-4">
           <p className="text-xs font-bold uppercase tracking-wider text-ink-400">Questions</p>
@@ -213,6 +291,7 @@ function TakeAttempt({ payload }: { payload: AttemptPayload }) {
         </nav>
       </div>
 
+      {integ && <LeaveWarning open={warn} leaves={leaves} s={integ} onBack={() => setWarn(false)} />}
       <ConfirmDialog open={confirm} onOpenChange={setConfirm} title="Submit your answers?" confirmLabel="Submit now" loading={submitting} onConfirm={() => void submit()}
         description={unanswered ? `You have ${unanswered} unanswered question${unanswered === 1 ? '' : 's'}. You cannot change answers after submitting.` : 'You cannot change your answers after submitting.'} />
     </div>
@@ -324,10 +403,12 @@ function QuestionInput({ q, value, onChange, readOnly }: { q: AttemptQuestion; v
 // ---------------------------------------------------------------------------
 export function AttemptReview({ payload, back, grader }: { payload: AttemptPayload; back: { to: string; label: string }; grader?: React.ReactNode }) {
   const { attempt, assessment, result, released, questions } = payload;
+  const integrityVisible = useFeature('quiz_integrity').visible;
   return (
     <div className="mx-auto max-w-4xl space-y-6">
       <PageHeader back={back} eyebrow={`Attempt ${attempt.attempt_no}${payload.is_manager ? ` · ${attempt.learner_name}` : ''}`} title={assessment.title}
-        description={`Submitted ${fmtDateTime(attempt.submitted_at)}${attempt.auto_submitted ? ' (automatically when time ran out)' : ''}`} />
+        description={`Submitted ${fmtDateTime(attempt.submitted_at)}${attempt.auto_submitted ? (attempt.auto_reason === 'leave_limit' ? ' (automatically after leaving the quiz more times than allowed)' : ' (automatically when time ran out)') : ''}`} />
+      {payload.is_manager && payload.events && (payload.events.length > 0 || integrityVisible) && <IntegrityTimeline events={payload.events} />}
       {attempt.not_counted && <Alert tone="warning" title="This attempt is not counted">Your teacher kept it for the record but left it out of your score and best attempt.</Alert>}
       {attempt.void && <Alert tone="info" title="Closed by your teacher">This attempt was closed without a score.</Alert>}
       {!released ? (

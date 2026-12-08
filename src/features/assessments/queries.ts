@@ -6,8 +6,10 @@ export type AssessmentRow = {
   id: string; title: string; instructions: string; kind: string; course_id: string | null; class_id: string | null; opens_at: string | null; closes_at: string | null;
   duration_minutes: number | null; pass_mark_pct: number; max_attempts: number; results_visibility: string; status: string; created_by: string;
   course: { title: string } | null; cls: { name: string } | null;
+  /** 1.8a: the teacher's integrity choices (applied only while the switch is on). */
+  integrity?: Record<string, unknown> | null;
 };
-export const ASSESSMENT_SELECT = 'id, title, instructions, kind, course_id, class_id, opens_at, closes_at, duration_minutes, pass_mark_pct, max_attempts, results_visibility, status, created_by, course:courses(title), cls:school_classes(name)';
+export const ASSESSMENT_SELECT = 'id, title, instructions, kind, course_id, class_id, opens_at, closes_at, duration_minutes, pass_mark_pct, max_attempts, results_visibility, status, created_by, integrity, course:courses(title), cls:school_classes(name)';
 
 export function useMyAssessments() {
   const { user } = useAuth();

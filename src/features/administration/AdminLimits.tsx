@@ -6,6 +6,7 @@ import { supabase, unwrap } from '@/lib/supabase';
 import { cn, errorMessage } from '@/lib/utils';
 import { LIMIT_FEATURES, type LimitFeature } from './limitsRegistry';
 import { FEATURES, type FeatureName } from '@/lib/features';
+import { BUILT_IN, IntegrityFields, type IntegritySettings } from '@/features/assessments/integrity';
 
 type Values = Record<string, number | boolean>;
 type Usage = { day: string; metrics: Record<string, { today: number; week: number; users_today: number; at_limit: number }>; ai: { today: number; week: number; tokens_week: number; users_today: number }; notifications_today: number };
@@ -43,6 +44,7 @@ export function AdminLimits() {
         </div>
       )}
       <NewFeatures />
+      <IntegrityDefaults />
       <h2 className="pt-2 text-lg font-extrabold">Costly features</h2>
       <div className="grid gap-4 xl:grid-cols-2">
         {LIMIT_FEATURES.map((f) => <FeatureCard key={f.id} f={f} value={current(f)} usage={f.usageMetric === 'ai' ? (usage.data?.ai ? { today: usage.data.ai.today, week: usage.data.ai.week, users_today: usage.data.ai.users_today, at_limit: 0 } : undefined) : usage.data?.metrics[f.usageMetric ?? '']}
@@ -158,6 +160,37 @@ function NewFeatures() {
             </li>
           );
         })}</ul>
+      </CardBody>
+    </Card>
+  );
+}
+
+/** 1.8a: the integrity settings new and untouched assessments use; teachers can change them per assessment. */
+function IntegrityDefaults() {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const q = useQuery({
+    queryKey: ['integrity-defaults'],
+    queryFn: async () => ({ ...BUILT_IN, ...((unwrap(await supabase.from('platform_settings').select('value').eq('key', 'integrity.defaults').maybeSingle())?.value ?? {}) as Partial<IntegritySettings>) }),
+  });
+  const [v, setV] = useState<IntegritySettings | null>(null);
+  useEffect(() => { if (q.data) setV(q.data); }, [q.data]);
+  const save = useMutation({
+    mutationFn: async (value: IntegritySettings) => {
+      const { pool_size: _p, ...rest } = value;
+      return unwrap(await supabase.from('platform_settings').upsert({ key: 'integrity.defaults', value: rest as never, is_public: true, description: 'Phase 1.8 · Default quiz integrity settings' }));
+    },
+    onSuccess: () => { void qc.invalidateQueries({ queryKey: ['integrity-defaults'] }); void qc.invalidateQueries({ queryKey: ['public-settings'] }); void qc.invalidateQueries({ queryKey: ['my-context'] }); toast.success('Integrity defaults saved'); },
+    onError: (e) => toast.error('Not saved', errorMessage(e)),
+  });
+  if (!v) return null;
+  return (
+    <Card>
+      <CardBody className="space-y-4" data-testid="integrity-defaults">
+        <div><h2 className="text-lg font-extrabold">Quiz integrity defaults</h2>
+          <p className="text-sm text-ink-600">Used by every assessment whose teacher hasn’t changed them. Applied only while “Quiz integrity” is switched on above. Question pools are set on each assessment.</p></div>
+        <IntegrityFields value={v} onChange={setV} />
+        <Button loading={save.isPending} onClick={() => save.mutate(v)}>Save defaults</Button>
       </CardBody>
     </Card>
   );
