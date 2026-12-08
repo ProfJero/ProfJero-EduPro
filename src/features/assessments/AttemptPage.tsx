@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowDown, ArrowUp, CheckCircle2, ChevronLeft, ChevronRight, Clock, Flag, Loader2, Save, XCircle } from 'lucide-react';
-import { Alert, Badge, Button, Card, CardBody, ConfirmDialog, EmptyState, Input, LoadingBlock, PageHeader, Select, Textarea, useToast } from '@/components/ui';
+import { Alert, Badge, Button, Card, CardBody, ConfirmDialog, Dialog, EmptyState, Input, LoadingBlock, PageHeader, Select, Textarea, useToast } from '@/components/ui';
 import { supabase, unwrap } from '@/lib/supabase';
 import { cn, errorMessage } from '@/lib/utils';
 import { fmtDateTime } from '@/lib/dates';
@@ -10,6 +10,7 @@ import { env } from '@/lib/env';
 import { useFeature } from '@/lib/features';
 import { FullscreenPrompt, HiddenQuestions, IntegrityTimeline, LeaveWarning, newId, useIntegrityRecorder, Watermark, type AttemptEvent, type AttemptIntegrity, type PendingEvent } from './integrity';
 import { PenaltyNote, type Penalty } from './penalties';
+import { HandInDialog, QuestionPanel, type PanelItem } from './QuizPages';
 
 export type AttemptQuestion = {
   id: string; type: string; prompt: string; marks: number; options: { id: string; label: string }[];
@@ -26,7 +27,8 @@ type AnswerResult = { closed: boolean; submitted?: boolean; message?: string | n
 type QueuedAnswer = { qid: string; response: Record<string, unknown>; since: number | null };
 export type AttemptPayload = {
   attempt: { id: string; status: string; attempt_no: number; started_at: string; deadline_at: string | null; submitted_at: string | null; auto_submitted: boolean; user_id: string; learner_name: string; not_counted?: boolean; void?: boolean; auto_reason?: 'leave_limit' | null };
-  assessment: { id: string; title: string; instructions: string; kind: string; pass_mark_pct: number; max_attempts: number; closes_at: string | null; results_visibility: string; course_id: string | null; class_id: string | null };
+  assessment: { id: string; title: string; instructions: string; kind: string; pass_mark_pct: number; max_attempts: number; closes_at: string | null; results_visibility: string; course_id: string | null; class_id: string | null;
+    /** 1.8e: questions per page (0 = all), present only while quiz pages are switched on. */ questions_per_page?: number };
   server_now: string; released: boolean; is_manager: boolean; questions: AttemptQuestion[];
   result: { score: number; max_score: number; percentage: number; passed: boolean; pending_manual: boolean; not_counted?: boolean; raw_score?: number | null } | null;
   /** 1.8d: penalties on this attempt (the student's own; managers also see undone ones). */
@@ -71,6 +73,21 @@ function TakeAttempt({ payload }: { payload: AttemptPayload }) {
   const total = one ? one.total : questions.length;
   const iRef = useRef(0); iRef.current = i;
   const [flags, setFlags] = useState<Set<string>>(new Set());
+  // 1.8e: pages for "All at once" quizzes (switch on, set by the teacher). Marks for review stay on this phone.
+  const perPageSetting = one ? undefined : payload.assessment.questions_per_page;
+  const paged = perPageSetting != null;
+  const perPage = paged ? (perPageSetting || Math.max(questions.length, 1)) : 1;
+  const pageCount = Math.max(1, Math.ceil(questions.length / perPage));
+  const [page, setPage] = useState(0);
+  const markedKey = `pje:marked:${attempt.id}`;
+  const [marked, setMarked] = useState<Set<string>>(() => { try { return new Set(JSON.parse(localStorage.getItem(markedKey) ?? '[]') as string[]); } catch { return new Set(); } });
+  const toggleMarked = (id: string) => setMarked((m) => {
+    const n = new Set(m); if (n.has(id)) n.delete(id); else n.add(id);
+    try { localStorage.setItem(markedKey, JSON.stringify([...n])); } catch { /* ignore */ }
+    return n;
+  });
+  const [panelOpen, setPanelOpen] = useState(false);
+  const scrollTo = useRef<string | null>(null);
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [confirm, setConfirm] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -104,7 +121,7 @@ function TakeAttempt({ payload }: { payload: AttemptPayload }) {
   const [feedback, setFeedback] = useState<{ q: AttemptQuestion; response: Record<string, unknown>; fb: InstantFeedback; last: boolean } | null>(null);
   const [blankAsk, setBlankAsk] = useState(false);
   const persistQueued = () => { try { if (queued.current) localStorage.setItem(answerKey, JSON.stringify(queued.current)); else localStorage.removeItem(answerKey); } catch { /* ignore */ } };
-  const forget = () => { for (const k of [storeKey, eventsKey, answerKey, `pje:left:${attempt.id}`, `pje:seen:${attempt.id}`]) { try { localStorage.removeItem(k); } catch { /* ignore */ } } };
+  const forget = () => { for (const k of [storeKey, eventsKey, answerKey, markedKey, `pje:left:${attempt.id}`, `pje:seen:${attempt.id}`]) { try { localStorage.removeItem(k); } catch { /* ignore */ } } };
   const record = (e: Omit<PendingEvent, 'id'>) => {
     if (!integ) return;
     events.current = [...events.current, { id: newId(), q: iRef.current + 1, ...e }].slice(-200);
@@ -351,17 +368,38 @@ function TakeAttempt({ payload }: { payload: AttemptPayload }) {
     return () => window.removeEventListener('beforeunload', warnUnload);
   }, []);
 
+  useEffect(() => {
+    const id = scrollTo.current;
+    if (!id) return;
+    scrollTo.current = null;
+    requestAnimationFrame(() => {
+      const el = document.getElementById(`qcard-${id}`);
+      el?.scrollIntoView({ block: 'start' });
+      el?.focus({ preventScroll: true });
+    });
+  }, [page, confirm, panelOpen]);
+
   const q = questions[i];
   const answered = (qq: AttemptQuestion) => isAnswered(qq, answers[qq.id]);
   const unanswered = questions.filter((qq) => !answered(qq)).length;
+  // 1.8e: move to a page (answers on screen are sent first, as when changing question) and jump to a question.
+  const goPage = (pg: number) => { void flushAll(); const to = Math.min(Math.max(pg, 0), pageCount - 1); iRef.current = to * perPage; setPage(to); if (!scrollTo.current) window.scrollTo({ top: 0 }); };
+  const goQuestion = (n: number) => {
+    scrollTo.current = questions[n]?.id ?? null;
+    setPanelOpen(false); setConfirm(false);
+    goPage(Math.floor(n / perPage));
+  };
+  const pageQs = paged ? questions.slice(page * perPage, page * perPage + perPage) : [];
+  const panelItems: PanelItem[] = questions.map((qq, n) => ({ id: qq.id, n, answered: answered(qq), marked: marked.has(qq.id), current: Math.floor(n / perPage) === page }));
   return (
     <div className="mx-auto max-w-5xl">
       <div className="sticky top-16 z-10 -mx-4 mb-6 border-b border-ink-200 bg-surface/95 px-4 py-3 backdrop-blur sm:mx-0 sm:rounded-2xl sm:border">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="min-w-0"><p className="truncate font-bold text-ink-900">{assessment.title}</p><p className="text-xs text-ink-500">Attempt {attempt.attempt_no} · {feedback ? `Question ${i} of ${total} · your result` : i < total ? `Question ${i + 1} of ${total}` : `All ${total} answered`}</p></div>
+          <div className="min-w-0"><p className="truncate font-bold text-ink-900">{assessment.title}</p><p className="text-xs text-ink-500">Attempt {attempt.attempt_no} · {paged ? `Page ${page + 1} of ${pageCount} · ${questions.length - unanswered} of ${questions.length} answered` : feedback ? `Question ${i} of ${total} · your result` : i < total ? `Question ${i + 1} of ${total}` : `All ${total} answered`}</p></div>
           <div className="flex items-center gap-3">
             <span className="text-xs font-medium text-ink-500" aria-live="polite">{saveState === 'saving' ? <><Loader2 className="mr-1 inline h-3 w-3 animate-spin" />Saving</> : saveState === 'saved' ? <><Save className="mr-1 inline h-3 w-3" />Saved</> : saveState === 'error' ? <span className="text-red-600">Not saved — retrying</span> : null}</span>
             {left != null && <span role="timer" aria-label="Time remaining" className={cn('inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-mono text-sm font-bold', left < 60_000 ? 'bg-red-50 text-red-700' : left < 300_000 ? 'bg-sun-50 text-sun-700' : 'bg-ink-100 text-ink-800')}><Clock className="h-4 w-4" />{fmtLeft(left)}</span>}
+            {paged && <Button size="sm" variant="outline" className="lg:hidden" onClick={() => setPanelOpen(true)} data-testid="open-question-panel">Questions</Button>}
             <Button size="sm" onClick={() => setConfirm(true)}>Submit</Button>
           </div>
         </div>
@@ -420,6 +458,40 @@ function TakeAttempt({ payload }: { payload: AttemptPayload }) {
             )}
           </CardBody>}
         </Card>
+      ) : paged ? (
+      <div className="grid gap-6 lg:grid-cols-[1fr_15rem]" data-testid="quiz-pages">
+        <div className="min-w-0 space-y-4">
+          {rec.away ? <Card><HiddenQuestions /></Card> : pageQs.map((qq, k) => {
+            const n = page * perPage + k;
+            const isMarked = marked.has(qq.id);
+            return (
+              <Card key={qq.id} id={`qcard-${qq.id}`} tabIndex={-1} className={cn('relative scroll-mt-36 overflow-hidden outline-none', integ?.block_copy && 'pje-protect', isMarked && 'border-sun-500')}>
+                {integ?.watermark && <Watermark name={attempt.learner_name} />}
+                <CardBody className="space-y-4">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <p className="text-xs font-bold uppercase tracking-wider text-brand-600">Question {n + 1} of {questions.length} · {Number(qq.marks)} mark{Number(qq.marks) === 1 ? '' : 's'}</p>
+                    <button type="button" onClick={() => toggleMarked(qq.id)} aria-pressed={isMarked} data-testid="mark-for-review"
+                      className={cn('inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold', isMarked ? 'border-sun-500 bg-sun-50 text-sun-800' : 'border-ink-200 text-ink-600 hover:border-ink-300')}>
+                      <Flag className={cn('h-3.5 w-3.5', isMarked && 'fill-sun-500 text-sun-700')} />{isMarked ? 'Marked for review' : 'Mark for review'}
+                    </button>
+                  </div>
+                  <h2 id={`q-${qq.id}`} className="whitespace-pre-wrap text-lg font-semibold text-ink-900">{qq.prompt}</h2>
+                  <QuestionInput q={qq} value={answers[qq.id] ?? {}} onChange={(v) => { iRef.current = n; setAnswer(qq.id, v); }} />
+                </CardBody>
+              </Card>
+            );
+          })}
+          <div className="flex items-center justify-between gap-3">
+            <Button variant="outline" disabled={page === 0} onClick={() => goPage(page - 1)} leftIcon={<ChevronLeft className="h-4 w-4" />}>Previous</Button>
+            <span className="text-sm font-medium text-ink-600" data-testid="page-of">Page {page + 1} of {pageCount}</span>
+            {page < pageCount - 1 ? <Button onClick={() => goPage(page + 1)}>Next<ChevronRight className="h-4 w-4" /></Button> : <Button variant="success" onClick={() => { void flushAll(); setConfirm(true); }}>Hand in</Button>}
+          </div>
+        </div>
+        <nav aria-label="Questions" className="card sticky top-36 hidden h-fit p-4 lg:block">
+          <p className="mb-3 text-xs font-bold uppercase tracking-wider text-ink-400">Questions</p>
+          <QuestionPanel items={panelItems} onGo={goQuestion} />
+        </nav>
+      </div>
       ) : (
       <div className="grid gap-6 lg:grid-cols-[1fr_14rem]">
         <Card className={cn('relative overflow-hidden', integ?.block_copy && 'pje-protect')}>
@@ -453,7 +525,12 @@ function TakeAttempt({ payload }: { payload: AttemptPayload }) {
       )}
 
       {integ && <LeaveWarning open={warn} leaves={leaves} s={integ} onBack={() => setWarn(false)} />}
-      <ConfirmDialog open={confirm} onOpenChange={setConfirm} title="Submit your answers?" confirmLabel="Submit now" loading={submitting} onConfirm={() => void submit()}
+      {paged && <>
+        <Dialog open={panelOpen} onOpenChange={setPanelOpen} title="Questions" size="sm"><QuestionPanel items={panelItems} onGo={goQuestion} /></Dialog>
+        <HandInDialog open={confirm} onOpenChange={setConfirm} loading={submitting} onGo={goQuestion} onHandIn={() => void submit()}
+          unanswered={questions.flatMap((qq, n) => (answered(qq) ? [] : [n]))} marked={questions.flatMap((qq, n) => (marked.has(qq.id) ? [n] : []))} />
+      </>}
+      <ConfirmDialog open={confirm && !paged} onOpenChange={setConfirm} title="Submit your answers?" confirmLabel="Submit now" loading={submitting} onConfirm={() => void submit()}
         description={one
           ? (total - i > 0 ? `${total - i} question${total - i === 1 ? '' : 's'} not answered yet will be left blank. You cannot change answers after submitting.` : 'You cannot change your answers after submitting.')
           : unanswered ? `You have ${unanswered} unanswered question${unanswered === 1 ? '' : 's'}. You cannot change answers after submitting.` : 'You cannot change your answers after submitting.'} />

@@ -796,3 +796,78 @@ test('1.8b One question at a time: no going back, blank-answer check, right/wron
   await db.end();
   await sc.close(); await tc.close();
 });
+
+test('1.8e Quiz pages: pages, question panel on a phone, Mark for review kept on reload, hand-in check with jumps', async ({ browser }) => {
+  const QUIZ = '00000000-0000-4000-e183-000000000001'; const BANK = '00000000-0000-4000-e183-000000000002';
+  const Q = [1, 2, 3, 4, 5, 6, 7].map((n) => `00000000-0000-4000-e183-00000000001${n}`);
+  const pg = (await import('pg')).default;
+  const db = new pg.Client({ connectionString: process.env.DB_URL ?? 'postgresql://postgres:postgres@127.0.0.1:54322/postgres' });
+  await db.connect();
+  await db.query(`insert into public.question_banks (id, title, owner_id) values ($1, 'E2E pages', '00000000-0000-4000-a000-000000000006')`, [BANK]);
+  for (let k = 0; k < 7; k++) {
+    await db.query(`insert into public.questions (id, bank_id, type, prompt, marks) values ($1, $2, 'short_answer', $3, 1)`, [Q[k], BANK, `Pages question ${k + 1}`]);
+    await db.query(`insert into public.question_answer_keys (question_id, answer) values ($1, '{"accepted": ["yes"]}')`, [Q[k]]);
+  }
+  await db.query(`insert into public.assessments (id, title, class_id, status, max_attempts, results_visibility, created_by, questions_per_page)
+    values ($1, 'Pages quiz (E2E)', '00000000-0000-4000-c000-000000000010', 'published', 1, 'manual', '00000000-0000-4000-a000-000000000006', 5)`, [QUIZ]);
+  for (let k = 0; k < 7; k++) await db.query(`insert into public.assessment_questions (assessment_id, question_id, position) values ($1, $2, $3)`, [QUIZ, Q[k], k]);
+  await db.query(`update public.platform_settings set value = 'true' where key = 'features.quiz_pages'`);
+
+  const sc = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const s = await sc.newPage();
+  const { login } = await import('./helpers');
+  await login(s, 'student@profjero.test');
+  await s.goto(`/learn/assessments/${QUIZ}`);
+  await s.getByRole('button', { name: 'Start assessment' }).click();
+  await expect(s).toHaveURL(/\/learn\/assessments\/attempt\//);
+  const attemptId = s.url().split('/').pop()!;
+  await expect(s.getByTestId('page-of')).toHaveText('Page 1 of 2');
+  await expect(s.getByText('Pages question 5')).toBeVisible();
+  await expect(s.getByText('Pages question 6')).toHaveCount(0);
+  const boxes = s.getByPlaceholder('Type your answer');
+  for (const k of [0, 1, 3, 4]) await boxes.nth(k).fill('yes');
+  await s.getByTestId('mark-for-review').nth(2).click();
+  await expect(s.getByTestId('mark-for-review').nth(2)).toHaveText('Marked for review');
+
+  // On a phone the panel opens from the Questions button; states are named, not colour only.
+  await s.getByTestId('open-question-panel').click();
+  const panel = s.getByRole('dialog').getByTestId('question-panel');
+  await expect(panel.getByRole('button', { name: 'Question 1: answered, on this page' })).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Question 3: not answered, marked for review, on this page' })).toBeVisible();
+  await expect(panel).toContainText('4 of 7 answered · 1 marked for review');
+  await panel.getByRole('button', { name: /^Question 6:/ }).click();
+  await expect(s.getByTestId('page-of')).toHaveText('Page 2 of 2');
+  await boxes.nth(0).fill('yes');
+
+  // Mark for review survives a reload (kept on the phone); answers were saved as usual.
+  await s.reload();
+  await expect(s.getByTestId('page-of')).toHaveText('Page 1 of 2');
+  await expect(s.getByTestId('mark-for-review').nth(2)).toHaveText('Marked for review');
+
+  // Hand-in check: numbers listed, each a jump back.
+  await s.getByRole('button', { name: 'Submit' }).first().click();
+  const check = s.getByTestId('hand-in-check');
+  await expect(check).toContainText('2 unanswered: 3, 7');
+  await expect(check).toContainText('1 marked for review: 3');
+  await check.getByTestId('unanswered-list').getByRole('button', { name: 'Go to question 7' }).click();
+  await expect(s.getByTestId('page-of')).toHaveText('Page 2 of 2');
+  await expect(s.getByText('Pages question 7')).toBeInViewport();
+  await s.getByPlaceholder('Type your answer').nth(1).fill('yes');
+  await s.getByRole('button', { name: 'Hand in' }).click();
+  await expect(check).toContainText('1 unanswered: 3');
+  await s.getByRole('button', { name: 'Go back' }).click();
+  await s.getByRole('button', { name: 'Hand in' }).click();
+  await s.getByTestId('hand-in-confirm').click();
+  await expect(s.getByText('Submitted', { exact: true }).first()).toBeVisible();
+  const { rows } = await db.query(`select count(*)::int n from public.attempt_answers where attempt_id = $1 and response->>'text' = 'yes'`, [attemptId]);
+  expect(rows[0].n).toBe(6);
+
+  // Teacher setting.
+  const { page: t, ctx: tc } = await asUser(browser, 'schoolteacher@profjero.test');
+  await t.goto(`/teach/assessments/${QUIZ}?tab=settings`);
+  await expect(t.getByTestId('questions-per-page')).toHaveValue('5');
+
+  await db.query(`update public.platform_settings set value = 'false' where key = 'features.quiz_pages'`);
+  await db.end();
+  await sc.close(); await tc.close();
+});

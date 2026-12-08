@@ -18,7 +18,7 @@ type A = {
   id: string; title: string; instructions: string; kind: string; course_id: string | null; class_id: string | null; opens_at: string | null; closes_at: string | null;
   duration_minutes: number | null; pass_mark_pct: number; max_attempts: number; shuffle_questions: boolean; shuffle_options: boolean;
   results_visibility: 'immediate' | 'after_close' | 'manual'; show_correct_answers: boolean; results_released: boolean; status: 'draft' | 'in_review' | 'published' | 'unpublished' | 'archived';
-  integrity?: Partial<IntegritySettings>;
+  integrity?: Partial<IntegritySettings>; questions_per_page?: number;
 };
 type AQ = { question_id: string; position: number; marks_override: number | null; question: { prompt: string; type: string; marks: number } | null };
 
@@ -31,6 +31,7 @@ export function AssessmentBuilder() {
   const qsQ = useQuery({ queryKey: ['assessment-questions', assessmentId], queryFn: async () => unwrap(await supabase.from('assessment_questions').select('question_id, position, marks_override, question:questions(prompt, type, marks)').eq('assessment_id', assessmentId!).order('position')) as unknown as AQ[] });
   const [form, setForm] = useState<A | null>(null);
   const integ = useFeature('quiz_integrity');
+  const pages = useFeature('quiz_pages');
   const integDefaults = useIntegrityDefaults();
   const tools = useFeature('teacher_tools');
   const [copying, setCopying] = useState(false);
@@ -108,6 +109,13 @@ export function AssessmentBuilder() {
               <Field label="Pass mark (%)"><Input type="number" min={0} max={100} value={form.pass_mark_pct} onChange={(e) => f('pass_mark_pct', Number(e.target.value))} /></Field>
               <Field label="Attempts allowed"><Input type="number" min={1} max={50} value={form.max_attempts} onChange={(e) => f('max_attempts', Number(e.target.value))} /></Field>
               <Field label="Type"><Select value={form.kind} onChange={(e) => f('kind', e.target.value)}><option value="quiz">Quiz</option><option value="test">Test</option><option value="exam">Exam</option><option value="practice">Practice</option></Select></Field>
+              {pages.visible && (integ.visible ? effectiveIntegrity(integDefaults, form.integrity).delivery : 'all_at_once') === 'all_at_once' && (
+                <Field label="Questions per page" hint={pages.preview ? 'Preview: students see one question per screen until “Quiz pages” is switched on.' : 'Students move freely between pages and can change answers until they hand in.'}>
+                  <Select value={String(form.questions_per_page ?? 5)} onChange={(e) => f('questions_per_page', Number(e.target.value))} data-testid="questions-per-page">
+                    <option value="1">1</option><option value="5">5</option><option value="10">10</option><option value="0">All on one page</option>
+                  </Select>
+                </Field>
+              )}
               <Field label="When can learners see results?"><Select value={form.results_visibility} onChange={(e) => f('results_visibility', e.target.value as A['results_visibility'])}><option value="immediate">Immediately after submitting</option><option value="after_close">After the assessment closes</option><option value="manual">When I release them</option></Select></Field>
             </div>
             <Checkbox label="Shuffle question order for each learner" checked={form.shuffle_questions} onChange={(e) => f('shuffle_questions', e.target.checked)} />

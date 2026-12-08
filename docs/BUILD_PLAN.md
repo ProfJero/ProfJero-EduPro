@@ -196,6 +196,15 @@ This task makes cheating harder, tells teachers when something suspicious happen
 - Owner's additions (8 Dec): waiting offline for the next question is added back to the timer (max 10 minutes per attempt, never more than the time since the last answer) and shown on the teacher's timeline as a network issue ("Waiting for the next question · N added to the timer"), never a flag. An empty answer asks "Leave this question blank? You can't come back to it." When time runs out, the typed answer on the current question (kept as a draft) is submitted.
 - Switch off: every attempt is all at once, as before.
 
+### 1.8e Quiz pages for "All at once" quizzes (added 8 Dec, Release A)
+Behind `features.quiz_pages` (off by default; off = the screen as before). Migration `20261208001600_quiz_pages.sql`.
+- **Pages:** `assessments.questions_per_page` = 1, 5 (default), 10 or 0 (all). Previous / Next and "Page 2 of 4"; students move freely and change answers until they hand in. Answers save exactly as before (moving page sends what's waiting). Duplicate keeps the setting.
+- **Question panel:** a grid of numbers; tapping one jumps to its page and question. Beside the questions on computers; on phones it opens from a "Questions" button.
+- **States with colour and a symbol:** Answered = green ✓, Not answered = grey, Marked for review = amber 🚩, questions on this page = outlined. Each state is also named for screen readers.
+- **Mark for review** (not "flag", to avoid confusion with integrity flags) on each question; kept on the phone only, survives a reload, never sent to the server.
+- **Hand-in check:** "3 unanswered: 4, 11, 17" and the marked-for-review numbers, each tappable to jump back; "Go back" / "Hand in anyway".
+- One question at a time (1.8b) is unchanged.
+
 ### 1.8d Flag details and teacher-applied penalties
 Behind the same switch, `features.quiz_integrity`. Built after the 1.8a release and before 1.9.
 
