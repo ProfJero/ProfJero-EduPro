@@ -941,3 +941,45 @@ test('1.8c Live monitor and alerts: the teacher sees progress live, it stops whi
   await db.end();
   await sc.close(); await tc.close();
 });
+
+test('Course bin: an admin deletes a published course by typing its name, the owner loses it, and the admin restores it', async ({ browser }) => {
+  const pg = (await import('pg')).default;
+  const db = new pg.Client({ connectionString: process.env.DB_URL ?? 'postgresql://postgres:postgres@127.0.0.1:54322/postgres' });
+  await db.connect();
+  const C = '00000000-0000-4000-cb00-0000000000e1';
+  await db.query(`insert into public.courses (id, slug, title, visibility, enrolment_method, status, owner_id, published_at)
+                  values ($1, 'e2e-bin', 'E2E Bin Course', 'public', 'open', 'published', '00000000-0000-4000-a000-000000000002', now())`, [C]);
+  await db.query(`insert into public.course_enrolments (course_id, user_id) values ($1, '00000000-0000-4000-a000-000000000003')`, [C]);
+  try {
+    const { page: o, ctx: oc } = await asUser(browser, 'owner@profjero.test');
+    await o.goto(`/teach/courses/${C}`);
+    await expect(o.getByText('Published.')).toBeVisible();
+    await expect(o.getByTestId('delete-course')).toHaveCount(0);
+    await db.query(`update public.platform_settings set value = 'true' where key = 'features.course_delete'`);
+    await o.reload();
+    await o.getByTestId('delete-course').click();
+    await expect(o.getByTestId('delete-impact')).toContainText('1 enrolled student');
+    await expect(o.getByTestId('confirm-delete-course')).toBeDisabled();
+    await o.getByTestId('delete-course-name').fill('e2e bin course');
+    await o.getByTestId('confirm-delete-course').click();
+    await expect(o.getByText('Course moved to the bin')).toBeVisible();
+    await expect(o).toHaveURL(/\/admin\/courses$/);
+
+    const { page: t, ctx: tc } = await asUser(browser, 'teacher@profjero.test');
+    await t.goto(`/teach/courses/${C}`);
+    await expect(t.getByText('Published.')).toHaveCount(0);
+    await tc.close();
+
+    await o.getByLabel('Status').selectOption('deleted');
+    const row = o.getByRole('row', { name: /E2E Bin Course/ });
+    await expect(row).toBeVisible();
+    await row.getByRole('button', { name: 'Restore' }).click();
+    await expect(o.getByText('Course restored')).toBeVisible();
+    await expect.poll(async () => (await db.query(`select status from public.courses where id = $1`, [C])).rows[0].status).toBe('published');
+    await oc.close();
+  } finally {
+    await db.query(`update public.platform_settings set value = 'false' where key = 'features.course_delete'`);
+    await db.query(`delete from public.courses where id = $1`, [C]);
+    await db.end();
+  }
+});

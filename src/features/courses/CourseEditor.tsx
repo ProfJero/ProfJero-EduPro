@@ -16,6 +16,7 @@ import { AnnouncementComposer, AnnouncementList } from '@/features/notifications
 import { CourseResourcesManager } from '@/features/teachers/TeacherResources';
 import { CourseFormFields, toFormValues } from './CourseForm';
 import { useCourseOutline, type OutlineModule } from './queries';
+import { DeleteCourseDialog, useCanDeleteCourses } from './DeleteCourse';
 
 function useEditableCourse(courseId?: string) {
   return useQuery({
@@ -76,6 +77,9 @@ function PublishBar({ course }: { course: { id: string; status: string; school_i
   const qc = useQueryClient();
   const toast = useToast();
   const [busy, setBusy] = useState<string | null>(null);
+  const canDelete = useCanDeleteCourses();
+  const [deleting, setDeleting] = useState(false);
+  const navigate = useNavigate();
   const isSchoolAdmin = Boolean(course.school_id && context?.schools.some((s) => s.school_id === course.school_id && s.roles?.includes('school_admin')));
   const classCourse = course.visibility === 'class' || course.visibility === 'private';
   const canPublish = isAdmin || isSchoolAdmin;
@@ -105,7 +109,9 @@ function PublishBar({ course }: { course: { id: string; status: string; school_i
         {course.status === 'published' && canPublish && <Button size="sm" variant="outline" loading={busy === 'unpub'} onClick={() => act('unpub', () => supabase.rpc('review_course', { p_course: course.id, p_action: 'unpublish' }), 'Course unpublished')}>Unpublish</Button>}
         {course.status === 'published' && !canPublish && canDirect && <Button size="sm" variant="outline" loading={busy === 'unpub'} onClick={() => act('unpub', () => supabase.from('courses').update({ status: 'unpublished' }).eq('id', course.id), 'Course unpublished')}>Unpublish</Button>}
         {course.status !== 'archived' && <Button size="sm" variant="ghost" leftIcon={<Archive className="h-4 w-4" />} loading={busy === 'arch'} onClick={() => act('arch', () => supabase.from('courses').update({ status: 'archived' }).eq('id', course.id), 'Course archived')}>Archive</Button>}
+        {canDelete && <Button size="sm" variant="ghost" className="text-red-700" leftIcon={<Trash2 className="h-4 w-4" />} onClick={() => setDeleting(true)} data-testid="delete-course">Delete course</Button>}
       </CardBody>
+      <DeleteCourseDialog courseId={course.id} open={deleting} onOpenChange={setDeleting} onDeleted={() => navigate('/admin/courses')} />
     </Card>
   );
 }

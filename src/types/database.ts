@@ -555,14 +555,14 @@ isOneToOne: false
                   ]
                 },"certificates": {
                   Row: {
-                    "completed_on": string,"course_id": string,"course_title": string,"id": string,"issued_at": string,"issuer_name": string,"learner_name": string,"revoked_reason": string | null,"serial": string,"status": string,"template_id": string | null,"user_id": string
+                    "completed_on": string,"course_id": string | null,"course_title": string,"id": string,"issued_at": string,"issuer_name": string,"learner_name": string,"revoked_reason": string | null,"serial": string,"status": string,"template_id": string | null,"user_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "completed_on": string,"course_id": string,"course_title": string,"id"?: string,"issued_at"?: string,"issuer_name": string,"learner_name": string,"revoked_reason"?: string | null,"serial": string,"status"?: string,"template_id"?: string | null,"user_id": string
+                    "completed_on": string,"course_id"?: string | null,"course_title": string,"id"?: string,"issued_at"?: string,"issuer_name": string,"learner_name": string,"revoked_reason"?: string | null,"serial": string,"status"?: string,"template_id"?: string | null,"user_id": string
                   }
                   Update: {
-                    "completed_on"?: string,"course_id"?: string,"course_title"?: string,"id"?: string,"issued_at"?: string,"issuer_name"?: string,"learner_name"?: string,"revoked_reason"?: string | null,"serial"?: string,"status"?: string,"template_id"?: string | null,"user_id"?: string
+                    "completed_on"?: string,"course_id"?: string | null,"course_title"?: string,"id"?: string,"issued_at"?: string,"issuer_name"?: string,"learner_name"?: string,"revoked_reason"?: string | null,"serial"?: string,"status"?: string,"template_id"?: string | null,"user_id"?: string
                   }
                   Relationships: [
                     {
@@ -963,14 +963,14 @@ isOneToOne: false
                   ]
                 },"courses": {
                   Row: {
-                    "category_id": string | null,"certificate_enabled": boolean,"completion_lesson_pct": number,"completion_requires_assessments": boolean,"cover_url": string | null,"created_at": string,"description": string,"enrolment_method": Database["public"]['Enums']["enrolment_method"],"estimated_hours": number | null,"id": string,"is_premium": boolean,"language": string,"level": Database["public"]['Enums']["course_level"],"objectives": (string)[],"owner_id": string,"prerequisites_text": string | null,"published_at": string | null,"review_notes": string | null,"school_id": string | null,"short_description": string,"slug": string,"status": Database["public"]['Enums']["content_status"],"subject": string | null,"target_audience": string | null,"title": string,"updated_at": string,"visibility": Database["public"]['Enums']["course_visibility"]
+                    "category_id": string | null,"certificate_enabled": boolean,"completion_lesson_pct": number,"completion_requires_assessments": boolean,"cover_url": string | null,"created_at": string,"deleted_at": string | null,"deleted_by": string | null,"description": string,"enrolment_method": Database["public"]['Enums']["enrolment_method"],"estimated_hours": number | null,"id": string,"is_premium": boolean,"language": string,"level": Database["public"]['Enums']["course_level"],"objectives": (string)[],"owner_id": string,"prerequisites_text": string | null,"published_at": string | null,"review_notes": string | null,"school_id": string | null,"short_description": string,"slug": string,"status": Database["public"]['Enums']["content_status"],"status_before_delete": Database["public"]['Enums']["content_status"] | null,"subject": string | null,"target_audience": string | null,"title": string,"updated_at": string,"visibility": Database["public"]['Enums']["course_visibility"]
                   }
                   ComputedFields: never
                   Insert: {
-                    "category_id"?: string | null,"certificate_enabled"?: boolean,"completion_lesson_pct"?: number,"completion_requires_assessments"?: boolean,"cover_url"?: string | null,"created_at"?: string,"description"?: string,"enrolment_method"?: Database["public"]['Enums']["enrolment_method"],"estimated_hours"?: number | null,"id"?: string,"is_premium"?: boolean,"language"?: string,"level"?: Database["public"]['Enums']["course_level"],"objectives"?: (string)[],"owner_id": string,"prerequisites_text"?: string | null,"published_at"?: string | null,"review_notes"?: string | null,"school_id"?: string | null,"short_description"?: string,"slug": string,"status"?: Database["public"]['Enums']["content_status"],"subject"?: string | null,"target_audience"?: string | null,"title": string,"updated_at"?: string,"visibility"?: Database["public"]['Enums']["course_visibility"]
+                    "category_id"?: string | null,"certificate_enabled"?: boolean,"completion_lesson_pct"?: number,"completion_requires_assessments"?: boolean,"cover_url"?: string | null,"created_at"?: string,"deleted_at"?: string | null,"deleted_by"?: string | null,"description"?: string,"enrolment_method"?: Database["public"]['Enums']["enrolment_method"],"estimated_hours"?: number | null,"id"?: string,"is_premium"?: boolean,"language"?: string,"level"?: Database["public"]['Enums']["course_level"],"objectives"?: (string)[],"owner_id": string,"prerequisites_text"?: string | null,"published_at"?: string | null,"review_notes"?: string | null,"school_id"?: string | null,"short_description"?: string,"slug": string,"status"?: Database["public"]['Enums']["content_status"],"status_before_delete"?: Database["public"]['Enums']["content_status"] | null,"subject"?: string | null,"target_audience"?: string | null,"title": string,"updated_at"?: string,"visibility"?: Database["public"]['Enums']["course_visibility"]
                   }
                   Update: {
-                    "category_id"?: string | null,"certificate_enabled"?: boolean,"completion_lesson_pct"?: number,"completion_requires_assessments"?: boolean,"cover_url"?: string | null,"created_at"?: string,"description"?: string,"enrolment_method"?: Database["public"]['Enums']["enrolment_method"],"estimated_hours"?: number | null,"id"?: string,"is_premium"?: boolean,"language"?: string,"level"?: Database["public"]['Enums']["course_level"],"objectives"?: (string)[],"owner_id"?: string,"prerequisites_text"?: string | null,"published_at"?: string | null,"review_notes"?: string | null,"school_id"?: string | null,"short_description"?: string,"slug"?: string,"status"?: Database["public"]['Enums']["content_status"],"subject"?: string | null,"target_audience"?: string | null,"title"?: string,"updated_at"?: string,"visibility"?: Database["public"]['Enums']["course_visibility"]
+                    "category_id"?: string | null,"certificate_enabled"?: boolean,"completion_lesson_pct"?: number,"completion_requires_assessments"?: boolean,"cover_url"?: string | null,"created_at"?: string,"deleted_at"?: string | null,"deleted_by"?: string | null,"description"?: string,"enrolment_method"?: Database["public"]['Enums']["enrolment_method"],"estimated_hours"?: number | null,"id"?: string,"is_premium"?: boolean,"language"?: string,"level"?: Database["public"]['Enums']["course_level"],"objectives"?: (string)[],"owner_id"?: string,"prerequisites_text"?: string | null,"published_at"?: string | null,"review_notes"?: string | null,"school_id"?: string | null,"short_description"?: string,"slug"?: string,"status"?: Database["public"]['Enums']["content_status"],"status_before_delete"?: Database["public"]['Enums']["content_status"] | null,"subject"?: string | null,"target_audience"?: string | null,"title"?: string,"updated_at"?: string,"visibility"?: Database["public"]['Enums']["course_visibility"]
                   }
                   Relationships: [
                     {
@@ -2336,6 +2336,9 @@ isOneToOne: false
 "course_analytics":
 { Args: { "p_course": string }; Returns: Json
                            },
+"course_delete_impact":
+{ Args: { "p_course": string }; Returns: Json
+                           },
 "course_instructor_cards":
 { Args: { "p_course_ids": (string)[] }; Returns: {
               "avatar_url": string,"course_id": string,"headline": string,"name": string,"role": string,"user_id": string
@@ -2355,6 +2358,14 @@ isOneToOne: false
 "curriculum_search":
 { Args: { "p_grade"?: string,"p_limit"?: number,"p_query": string,"p_subject"?: string }; Returns: {
               "code": string,"description": string,"framework": string,"grade_level": string,"id": string,"kind": string,"path": string,"rank": number,"title": string
+            }[]
+                           },
+"delete_course":
+{ Args: { "p_confirm_title": string,"p_course": string }; Returns: string
+                           },
+"deleted_courses":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "deleted_at": string,"deleted_by_name": string,"id": string,"prior_status": Database["public"]['Enums']["content_status"],"purge_on": string,"school": string,"title": string
             }[]
                            },
 "duplicate_assessment":
@@ -2507,6 +2518,9 @@ isOneToOne: false
 "pulse_summary":
 { Args: { "p_check": string }; Returns: Json
                            },
+"purge_course":
+{ Args: { "p_course": string }; Returns: undefined
+                           },
 "push_prune":
 { Args: { "p_endpoints": (string)[],"p_secret": string }; Returns: number
                            },
@@ -2530,6 +2544,9 @@ isOneToOne: false
                            },
 "respond_invitation":
 { Args: { "p_accept": boolean,"p_invitation": string }; Returns: undefined
+                           },
+"restore_course":
+{ Args: { "p_course": string }; Returns: undefined
                            },
 "restore_lesson_revision":
 { Args: { "p_revision": string }; Returns: undefined

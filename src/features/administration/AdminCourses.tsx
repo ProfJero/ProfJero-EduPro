@@ -6,15 +6,18 @@ import { Badge, DataTable, EmptyState, LoadingBlock, Menu, MenuContent, MenuItem
 import { supabase } from '@/lib/supabase';
 import { pageOf, usePagedQuery } from '@/lib/paging';
 import { fromNow } from '@/lib/dates';
+import { CourseBin, DeleteCourseDialog, useCanDeleteCourses } from '@/features/courses/DeleteCourse';
 
 export function AdminCourses() {
   const qc = useQueryClient();
   const toast = useToast();
   const [status, setStatus] = useState('in_review');
+  const canDelete = useCanDeleteCourses();
+  const [del, setDel] = useState<string | null>(null);
   const { rows, isLoading, pager, setPage } = usePagedQuery({
-    queryKey: ['admin-courses', status],
+    queryKey: ['admin-courses', status], enabled: status !== 'deleted',
     fetch: async (from, to) => {
-      let q = supabase.from('courses').select('id, title, slug, status, visibility, is_premium, updated_at, school:schools(name)', { count: 'exact' }).order('updated_at', { ascending: false }).order('id').range(from, to);
+      let q = supabase.from('courses').select('id, title, slug, status, visibility, is_premium, updated_at, school:schools(name)', { count: 'exact' }).is('deleted_at', null).order('updated_at', { ascending: false }).order('id').range(from, to);
       if (status !== 'all') q = q.eq('status', status as 'draft');
       return pageOf(await q) as unknown as { rows: { id: string; title: string; slug: string; status: string; visibility: string; is_premium: boolean; updated_at: string; school: { name: string } | null }[]; total: number };
     },
@@ -30,8 +33,8 @@ export function AdminCourses() {
   return (
     <div>
       <PageHeader title="Courses & content" description="Review submissions, publish or unpublish content, and choose which courses are EduPro."
-        actions={<Select value={status} onChange={(e) => { setStatus(e.target.value); setPage(0); }} className="w-48" aria-label="Status"><option value="in_review">In review</option><option value="published">Published</option><option value="draft">Draft</option><option value="unpublished">Unpublished</option><option value="archived">Archived</option><option value="all">All</option></Select>} />
-      {isLoading ? <LoadingBlock /> : (
+        actions={<Select value={status} onChange={(e) => { setStatus(e.target.value); setPage(0); }} className="w-48" aria-label="Status"><option value="in_review">In review</option><option value="published">Published</option><option value="draft">Draft</option><option value="unpublished">Unpublished</option><option value="archived">Archived</option><option value="all">All</option>{canDelete && <option value="deleted">Deleted (bin)</option>}</Select>} />
+      {status === 'deleted' ? <CourseBin /> : isLoading ? <LoadingBlock /> : (
         <DataTable rows={rows} pager={pager} rowKey={(r) => r.id} empty={<EmptyState title="No courses in this state" />} columns={[
           { key: 't', header: 'Course', primary: true, cell: (r) => <Link to={`/teach/courses/${r.id}`} className="font-semibold hover:text-brand-700">{r.title}</Link> },
           { key: 'o', header: 'Owner', cell: (r) => r.school?.name ?? 'Independent' },
@@ -48,11 +51,13 @@ export function AdminCourses() {
                 {r.status === 'published' && <MenuItem onSelect={() => act(r.id, 'unpublish')}>Unpublish</MenuItem>}
                 <MenuItem onSelect={() => premium(r.id, !r.is_premium)}>{r.is_premium ? 'Make free (Edu)' : 'Make EduPro course'}</MenuItem>
                 {r.status !== 'archived' && <MenuItem danger onSelect={() => act(r.id, 'archive')}>Archive</MenuItem>}
+                {canDelete && <MenuItem danger onSelect={() => setDel(r.id)}>Delete course…</MenuItem>}
               </MenuContent>
             </Menu>
           ) },
         ]} />
       )}
+      <DeleteCourseDialog courseId={del} open={Boolean(del)} onOpenChange={(o) => !o && setDel(null)} />
     </div>
   );
 }
