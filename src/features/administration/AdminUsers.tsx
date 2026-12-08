@@ -6,25 +6,33 @@ import { supabase, unwrap } from '@/lib/supabase';
 import { fmtDate, fromNow, localInputToIso } from '@/lib/dates';
 import { errorMessage } from '@/lib/utils';
 import { useAuth } from '@/features/authentication/AuthProvider';
+import { PAGE_SIZE, usePagedQuery, useSearchParamState } from '@/lib/paging';
 
 export type AdminUser = { user_id: string; email: string; full_name: string; status: string; roles: string[]; email_confirmed: boolean; created_at: string; last_sign_in_at: string | null; total_count: number };
 const ROLES = ['learner', 'teacher', 'school_admin', 'guardian', 'platform_admin', 'owner'];
-const PAGE = 25;
+const fetchUsers = async (search: string, from: number, to: number, role?: string) => {
+  const rows = unwrap(await supabase.rpc('admin_list_users', { p_search: (search || null) as never, p_limit: to - from + 1, p_offset: from, p_role: (role ?? null) as never })) as AdminUser[];
+  return { rows, total: Number(rows[0]?.total_count ?? 0) };
+};
 
-export function useAdminUsers(search: string, page = 0) {
-  return useQuery({ queryKey: ['admin-users', search, page], queryFn: async () => unwrap(await supabase.rpc('admin_list_users', { p_search: (search || null) as never, p_limit: PAGE, p_offset: page * PAGE })) as AdminUser[], placeholderData: (p) => p });
+/** First page of matching accounts (used by the EduPro grant picker). */
+export function useAdminUsers(search: string) {
+  return useQuery({ queryKey: ['admin-users', search, 'first'], queryFn: async () => (await fetchUsers(search, 0, PAGE_SIZE - 1)).rows, placeholderData: (p) => p });
+}
+
+/** 1.9: one page of accounts, optionally only those holding a role. */
+export function usePagedAdminUsers(search: string, role?: string, param = 'page') {
+  return usePagedQuery({ queryKey: ['admin-users', search, role ?? 'any'], param, fetch: (from, to) => fetchUsers(search, from, to, role) });
 }
 
 export function AdminUsers() {
-  const [term, setTerm] = useState('');
-  const [search, setSearch] = useState('');
-  const [page, setPage] = useState(0);
-  const { data, isLoading } = useAdminUsers(search, page);
+  const [search, setSearch] = useSearchParamState('q');
+  const [term, setTerm] = useState(search);
+  const { rows, isLoading, pager } = usePagedAdminUsers(search);
   const [roles, setRoles] = useState<AdminUser | null>(null);
   const [grant, setGrant] = useState<AdminUser | null>(null);
   const qc = useQueryClient();
   const toast = useToast();
-  const total = data?.[0]?.total_count ?? 0;
   const setStatus = async (u: AdminUser, status: 'active' | 'suspended') => {
     const { error } = await supabase.rpc('set_user_status', { p_user: u.user_id, p_status: status, p_reason: null as never });
     if (error) toast.error('Could not update', error.message); else { toast.success(status === 'suspended' ? 'Account suspended' : 'Account reactivated'); void qc.invalidateQueries({ queryKey: ['admin-users'] }); }
@@ -32,12 +40,12 @@ export function AdminUsers() {
   return (
     <div>
       <PageHeader title="Users" description="Search accounts, manage roles, suspend or reactivate, and grant EduPro." />
-      <form className="mb-4 flex max-w-lg gap-2" onSubmit={(e) => { e.preventDefault(); setPage(0); setSearch(term.trim()); }}>
+      <form className="mb-4 flex max-w-lg gap-2" onSubmit={(e) => { e.preventDefault(); setSearch(term.trim()); }}>
         <Input value={term} onChange={(e) => setTerm(e.target.value)} placeholder="Search by name or email" aria-label="Search users" /><Button type="submit" leftIcon={<Search className="h-4 w-4" />}>Search</Button>
       </form>
       {isLoading ? <LoadingBlock /> : (
         <>
-          <DataTable rows={data ?? []} rowKey={(r) => r.user_id} empty={<EmptyState title="No users found" />} columns={[
+          <DataTable rows={rows} pager={pager} rowKey={(r) => r.user_id} empty={<EmptyState title="No users found" />} columns={[
             { key: 'n', header: 'User', primary: true, cell: (r) => <span className="inline-flex items-center gap-2"><Avatar name={r.full_name || r.email} size={30} /><span><span className="block font-semibold">{r.full_name || '—'}</span><span className="block text-xs text-ink-500">{r.email}</span></span></span> },
             { key: 'r', header: 'Roles', cell: (r) => <div className="flex flex-wrap justify-end gap-1 md:justify-start">{r.roles.map((x) => <Badge key={x} tone={x === 'owner' || x === 'platform_admin' ? 'navy' : x === 'learner' ? 'neutral' : 'brand'}>{x.replace('_', ' ')}</Badge>)}</div> },
             { key: 'v', header: 'Verified', cell: (r) => (r.email_confirmed ? 'Yes' : <Badge tone="amber">No</Badge>) },
@@ -55,7 +63,6 @@ export function AdminUsers() {
               </Menu>
             ) },
           ]} />
-          {total > PAGE && <div className="mt-4 flex items-center justify-center gap-3"><Button variant="outline" disabled={page === 0} onClick={() => setPage(page - 1)}>Previous</Button><span className="text-sm text-ink-500">{page * PAGE + 1}–{Math.min(total, (page + 1) * PAGE)} of {total}</span><Button variant="outline" disabled={(page + 1) * PAGE >= total} onClick={() => setPage(page + 1)}>Next</Button></div>}
         </>
       )}
       <RolesDialog user={roles} onClose={() => { setRoles(null); void qc.invalidateQueries({ queryKey: ['admin-users'] }); }} />

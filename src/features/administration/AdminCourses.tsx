@@ -1,21 +1,22 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 import { Crown, MoreVertical } from 'lucide-react';
 import { Badge, DataTable, EmptyState, LoadingBlock, Menu, MenuContent, MenuItem, MenuTrigger, PageHeader, Select, StatusBadge, useToast } from '@/components/ui';
-import { supabase, unwrap } from '@/lib/supabase';
+import { supabase } from '@/lib/supabase';
+import { pageOf, usePagedQuery } from '@/lib/paging';
 import { fromNow } from '@/lib/dates';
 
 export function AdminCourses() {
   const qc = useQueryClient();
   const toast = useToast();
   const [status, setStatus] = useState('in_review');
-  const { data, isLoading } = useQuery({
+  const { rows, isLoading, pager, setPage } = usePagedQuery({
     queryKey: ['admin-courses', status],
-    queryFn: async () => {
-      let q = supabase.from('courses').select('id, title, slug, status, visibility, is_premium, updated_at, school:schools(name)').order('updated_at', { ascending: false }).limit(300);
+    fetch: async (from, to) => {
+      let q = supabase.from('courses').select('id, title, slug, status, visibility, is_premium, updated_at, school:schools(name)', { count: 'exact' }).order('updated_at', { ascending: false }).order('id').range(from, to);
       if (status !== 'all') q = q.eq('status', status as 'draft');
-      return unwrap(await q) as unknown as { id: string; title: string; slug: string; status: string; visibility: string; is_premium: boolean; updated_at: string; school: { name: string } | null }[];
+      return pageOf(await q) as unknown as { rows: { id: string; title: string; slug: string; status: string; visibility: string; is_premium: boolean; updated_at: string; school: { name: string } | null }[]; total: number };
     },
   });
   const act = async (id: string, action: string) => {
@@ -29,9 +30,9 @@ export function AdminCourses() {
   return (
     <div>
       <PageHeader title="Courses & content" description="Review submissions, publish or unpublish content, and choose which courses are EduPro."
-        actions={<Select value={status} onChange={(e) => setStatus(e.target.value)} className="w-48" aria-label="Status"><option value="in_review">In review</option><option value="published">Published</option><option value="draft">Draft</option><option value="unpublished">Unpublished</option><option value="archived">Archived</option><option value="all">All</option></Select>} />
+        actions={<Select value={status} onChange={(e) => { setStatus(e.target.value); setPage(0); }} className="w-48" aria-label="Status"><option value="in_review">In review</option><option value="published">Published</option><option value="draft">Draft</option><option value="unpublished">Unpublished</option><option value="archived">Archived</option><option value="all">All</option></Select>} />
       {isLoading ? <LoadingBlock /> : (
-        <DataTable rows={data ?? []} rowKey={(r) => r.id} empty={<EmptyState title="No courses in this state" />} columns={[
+        <DataTable rows={rows} pager={pager} rowKey={(r) => r.id} empty={<EmptyState title="No courses in this state" />} columns={[
           { key: 't', header: 'Course', primary: true, cell: (r) => <Link to={`/teach/courses/${r.id}`} className="font-semibold hover:text-brand-700">{r.title}</Link> },
           { key: 'o', header: 'Owner', cell: (r) => r.school?.name ?? 'Independent' },
           { key: 'p', header: 'Offering', cell: (r) => (r.is_premium ? <Badge tone="amber" icon={<Crown className="h-3 w-3" />}>EduPro</Badge> : <Badge tone="brand">Edu</Badge>) },

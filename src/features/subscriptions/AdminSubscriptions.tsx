@@ -4,6 +4,7 @@ import { Crown, Search } from 'lucide-react';
 import { Badge, Button, Card, CardBody, CardHeader, Checkbox, DataTable, EmptyState, Input, LoadingBlock, PageHeader, StatusBadge, Tabs, useToast } from '@/components/ui';
 import { supabase, unwrap } from '@/lib/supabase';
 import { fmtDate } from '@/lib/dates';
+import { pageOf, usePagedQuery } from '@/lib/paging';
 import { GrantDialog, useAdminUsers, type AdminUser } from '@/features/administration/AdminUsers';
 
 type Plan = { id: string; code: string; name: string; tier: string; scope: string; price_label: string | null; is_active: boolean; is_default: boolean; description: string | null; price_amount: number | null; currency: string; billing_period: string };
@@ -27,9 +28,9 @@ export function AdminSubscriptions() {
 function Subscriptions() {
   const qc = useQueryClient();
   const toast = useToast();
-  const { data, isLoading } = useQuery({ queryKey: ['subscriptions'], queryFn: async () => unwrap(await supabase.from('subscriptions').select('id, status, source, starts_at, ends_at, notes, user_id, school_id, plan:plans(name, tier), school:schools(name)').order('created_at', { ascending: false }).limit(300)) as unknown as { id: string; status: string; source: string; starts_at: string; ends_at: string | null; notes: string | null; user_id: string | null; school_id: string | null; plan: { name: string; tier: string } | null; school: { name: string } | null }[] });
+  const { rows, isLoading, pager } = usePagedQuery({ queryKey: ['subscriptions'], fetch: async (from, to) => pageOf(await supabase.from('subscriptions').select('id, status, source, starts_at, ends_at, notes, user_id, school_id, plan:plans(name, tier), school:schools(name)', { count: 'exact' }).order('created_at', { ascending: false }).order('id').range(from, to)) as unknown as { rows: { id: string; status: string; source: string; starts_at: string; ends_at: string | null; notes: string | null; user_id: string | null; school_id: string | null; plan: { name: string; tier: string } | null; school: { name: string } | null }[]; total: number } });
   if (isLoading) return <LoadingBlock />;
-  return <DataTable rows={data ?? []} rowKey={(r) => r.id} empty={<EmptyState icon={<Crown className="h-7 w-7" />} title="No subscriptions yet" description="Grant EduPro from the “Grant access” tab, the Users page, or the Schools page." />} columns={[
+  return <DataTable rows={rows} pager={pager} rowKey={(r) => r.id} empty={<EmptyState icon={<Crown className="h-7 w-7" />} title="No subscriptions yet" description="Grant EduPro from the “Grant access” tab, the Users page, or the Schools page." />} columns={[
     { key: 'p', header: 'Plan', primary: true, cell: (r) => <span className="inline-flex items-center gap-2">{r.plan?.tier === 'edupro' && <Crown className="h-4 w-4 text-sun-500" />}{r.plan?.name}</span> },
     { key: 'w', header: 'Holder', cell: (r) => r.school?.name ?? <span className="font-mono text-xs">user {r.user_id?.slice(0, 8)}</span> },
     { key: 'src', header: 'Source', cell: (r) => <Badge>{r.source}</Badge> },

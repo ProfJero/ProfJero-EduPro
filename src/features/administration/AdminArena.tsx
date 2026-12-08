@@ -4,6 +4,7 @@ import { Plus, Trophy } from 'lucide-react';
 import { Badge, Button, Card, CardBody, DataTable, Dialog, Field, Input, PageHeader, Select, Textarea, useToast } from '@/components/ui';
 import { supabase, unwrap } from '@/lib/supabase';
 import { errorMessage, slugify } from '@/lib/utils';
+import { useClientPage } from '@/lib/paging';
 import { GAME_META } from '@/features/arena/ArenaHome';
 
 /** Manage Challenge Arena levels and their hidden questions. */
@@ -12,6 +13,7 @@ export function AdminArena() {
   const toast = useToast();
   const list = useQuery({ queryKey: ['admin-arena'], queryFn: async () => unwrap(await supabase.from('arena_challenges').select('id, slug, game, track, title, level, difficulty, status, xp_reward, time_limit_seconds').order('track').order('level')) });
   const [editing, setEditing] = useState<string | null>(null);
+  const paged = useClientPage(list.data ?? []);
   const toggle = useMutation({
     mutationFn: async (r: { id: string; status: string }) => unwrap(await supabase.from('arena_challenges').update({ status: r.status === 'published' ? 'draft' : 'published' }).eq('id', r.id)),
     onSuccess: () => void qc.invalidateQueries({ queryKey: ['admin-arena'] }),
@@ -21,7 +23,7 @@ export function AdminArena() {
     <div className="space-y-5">
       <PageHeader title="Challenge Arena" description="Levels unlock in order within each track (60% to pass). Quiz and word answers stay on the server." actions={<Button leftIcon={<Plus className="h-4 w-4" />} onClick={() => setEditing('new')}>New quiz level</Button>} />
       <Card><CardBody className="p-0">
-        <DataTable rows={list.data ?? []} rowKey={(r) => r.id} columns={[
+        <DataTable rows={paged.rows} pager={paged.pager} rowKey={(r) => r.id} columns={[
           { key: 't', header: 'Challenge', primary: true, cell: (r) => <span className="font-semibold">{r.title}</span> },
           { key: 'g', header: 'Game', cell: (r) => GAME_META[r.game]?.name ?? r.game },
           { key: 'l', header: 'Level', cell: (r) => `${r.level} · ${r.difficulty}` },

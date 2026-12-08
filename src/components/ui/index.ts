@@ -11,3 +11,4 @@ export * from './Menu';
 export * from './Toast';
 export * from './Page';
 export * from './DataTable';
+export * from './Pager';

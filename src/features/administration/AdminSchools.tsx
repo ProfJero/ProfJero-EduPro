@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Building2, Crown } from 'lucide-react';
-import { Badge, Button, Card, CardBody, Dialog, EmptyState, Field, LoadingBlock, PageHeader, StatusBadge, Tabs, Textarea, useToast } from '@/components/ui';
+import { Badge, Button, Card, CardBody, Dialog, EmptyState, Field, LoadingBlock, PageHeader, Pager, StatusBadge, Tabs, Textarea, useToast } from '@/components/ui';
+import { useClientPage, type PagerState } from '@/lib/paging';
 import { supabase, unwrap, type Tables } from '@/lib/supabase';
 import { fmtDate } from '@/lib/dates';
 import { GrantDialog } from './AdminUsers';
@@ -13,9 +14,13 @@ export function AdminSchools() {
   const [review, setReview] = useState<{ s: Tables<'schools'>; approve: boolean } | null>(null);
   const [notes, setNotes] = useState('');
   const [grant, setGrant] = useState<Tables<'schools'> | null>(null);
-  if (isLoading) return <LoadingBlock />;
+  // Schools are few (one request loads them all), so each tab is paged on the phone.
   const by = (st: string) => (data ?? []).filter((s) => s.status === st);
-  const list = (rows: Tables<'schools'>[]) => rows.length ? (
+  const pending = useClientPage(by('pending'));
+  const approved = useClientPage(by('approved'), { param: 'apage' });
+  const other = useClientPage([...by('rejected'), ...by('suspended')], { param: 'opage' });
+  if (isLoading) return <LoadingBlock />;
+  const list = ({ rows, pager }: { rows: Tables<'schools'>[]; pager: PagerState }) => rows.length ? (
     <div className="space-y-3">{rows.map((s) => (
       <Card key={s.id}><CardBody className="space-y-3">
         <div className="flex flex-wrap items-start gap-3">
@@ -37,15 +42,15 @@ export function AdminSchools() {
           {(s.status === 'suspended' || s.status === 'rejected') && <Button size="sm" variant="outline" onClick={async () => { const { error } = await supabase.rpc(s.status === 'rejected' ? 'review_school' : 'set_school_status', s.status === 'rejected' ? { p_school: s.id, p_approve: true } as never : { p_school: s.id, p_status: 'approved' } as never); if (error) toast.error('Failed', error.message); else void qc.invalidateQueries({ queryKey: ['admin-schools'] }); }}>{s.status === 'rejected' ? 'Approve after all' : 'Reinstate'}</Button>}
         </div>
       </CardBody></Card>
-    ))}</div>
+    ))}<Pager pager={pager} /></div>
   ) : <EmptyState icon={<Building2 className="h-7 w-7" />} title="Nothing here" />;
   return (
     <div>
       <PageHeader title="Schools" description="Verify institutions before granting school workspaces. Approval makes the applicant the school's administrator." />
       <Tabs tabs={[
-        { value: 'pending', label: 'Pending', count: by('pending').length, content: list(by('pending')) },
-        { value: 'approved', label: 'Approved', count: by('approved').length, content: list(by('approved')) },
-        { value: 'other', label: 'Rejected & suspended', count: by('rejected').length + by('suspended').length, content: list([...by('rejected'), ...by('suspended')]) },
+        { value: 'pending', label: 'Pending', count: pending.pager.total, content: list(pending) },
+        { value: 'approved', label: 'Approved', count: approved.pager.total, content: list(approved) },
+        { value: 'other', label: 'Rejected & suspended', count: other.pager.total, content: list(other) },
       ]} />
       <Dialog open={Boolean(review)} onOpenChange={(o) => !o && setReview(null)} title={`${review?.approve ? 'Approve' : 'Reject'} ${review?.s.name ?? ''}`} size="sm"
         footer={<><Button variant="outline" onClick={() => setReview(null)}>Cancel</Button><Button variant={review?.approve ? 'success' : 'danger'} onClick={async () => {

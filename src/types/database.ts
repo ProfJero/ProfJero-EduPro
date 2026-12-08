@@ -2235,7 +2235,7 @@ isOneToOne: false
             }[]
                            },
 "admin_list_users":
-{ Args: { "p_limit"?: number,"p_offset"?: number,"p_search"?: string }; Returns: {
+{ Args: { "p_limit"?: number,"p_offset"?: number,"p_role"?: Database["public"]['Enums']["app_role"],"p_search"?: string }; Returns: {
               "created_at": string,"email": string,"email_confirmed": boolean,"full_name": string,"last_sign_in_at": string,"roles": (Database["public"]['Enums']["app_role"])[],"status": Database["public"]['Enums']["account_status"],"total_count": number,"user_id": string
             }[]
                            },

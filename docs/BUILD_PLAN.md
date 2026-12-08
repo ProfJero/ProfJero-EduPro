@@ -208,6 +208,16 @@ Every table on the platform shows one page at a time instead of loading every ro
 - No extra requests per page load. Lab, lesson and code tables (truth tables, practicals) are content, not data lists, and stay as they are.
 - Built right after 1.8a, starting with the admin and teacher lists, in small pull requests (one area each) through staging. No feature switch: it changes how lists load, not what users can do.
 
+**Owner's decisions (8 Dec 2026):**
+1. 25 rows a page. The total comes back in the same request as the page (no extra request). CSV export still exports every row.
+2. Whole-class forms (attendance, score entry, the class roster) stay on one page, because a teacher saves a whole class at once. Classes are large (Ctrl+Alt+Learn has 133 students), so these forms get a quick name search that jumps to a student, and the Save button stays within reach (sticky at the bottom on phones).
+3. Notifications and Grade history keep "Load more"; the Audit log moves to numbered pages.
+4. Lab and lesson content is left alone.
+
+**Order:** 1.9a admin lists → 1.9b teacher lists (database changes for `my_students`, `assessment_results_overview`, `assignment_submissions_overview`; ticked students on quiz Results stay ticked across pages) → 1.9c school lists (`school_people` needs a database change) and the whole-class name search and sticky Save → 1.9d learner lists, paged on the phone.
+
+**1.9a as built:** shared `src/lib/paging.ts` (`usePagedQuery`, `useClientPage`, page in the address) and `Pager`, used by `DataTable` and card lists. Paged on the server: Users, Teachers, Courses, Assessments, Assignments, Certificates (search now waits until typing stops), Live classes, Subscriptions, Support, Contact inbox, Audit log. These lists used to stop silently at 200 or 300 rows; now every row can be reached. Paged on the phone (already one small request): Schools tabs, Arena. One small database change: `admin_list_users` gains a role filter (`20261208001000_admin_list_users_role.sql`) so the Teachers table pages on the server instead of loading 200 users and filtering on the phone.
+
 ## Phase 2 – Engagement (about 3 weeks)
 
 Phase 2 gives students a reason to return daily (challenges, reminders, XP) and gives teachers insight without extra work, using notifications that cost nothing per message.

@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { LifeBuoy, Lock, Plus } from 'lucide-react';
 import { Alert, Avatar, Badge, Button, Card, CardBody, DataTable, Dialog, EmptyState, Field, Input, LoadingBlock, PageHeader, Select, StatusBadge, Textarea, useToast } from '@/components/ui';
 import { supabase, unwrap } from '@/lib/supabase';
+import { pageOf, usePagedQuery } from '@/lib/paging';
 import { fmtDateTime, fromNow } from '@/lib/dates';
 import { cn, errorMessage } from '@/lib/utils';
 import { useAuth } from '@/features/authentication/AuthProvider';
@@ -127,20 +128,20 @@ export function SupportTicketPage() {
 
 export function AdminSupport() {
   const [status, setStatus] = useState('active');
-  const { data, isLoading } = useQuery({
+  const { rows, isLoading, pager, setPage } = usePagedQuery({
     queryKey: ['tickets', 'admin', status],
-    queryFn: async () => {
-      let q = supabase.from('support_tickets').select('*').order('updated_at', { ascending: false }).limit(200);
+    fetch: async (from, to) => {
+      let q = supabase.from('support_tickets').select('*', { count: 'exact' }).order('updated_at', { ascending: false }).order('id').range(from, to);
       if (status === 'active') q = q.in('status', ['open', 'in_progress', 'awaiting_user']);
       else if (status !== 'all') q = q.eq('status', status);
-      return unwrap(await q) as Ticket[];
+      return pageOf(await q) as { rows: Ticket[]; total: number };
     },
   });
   return (
     <div>
-      <PageHeader title="Support tickets" actions={<Select value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Filter" className="w-44"><option value="active">Active</option><option value="open">Open</option><option value="resolved">Resolved</option><option value="closed">Closed</option><option value="all">All</option></Select>} />
+      <PageHeader title="Support tickets" actions={<Select value={status} onChange={(e) => { setStatus(e.target.value); setPage(0); }} aria-label="Filter" className="w-44"><option value="active">Active</option><option value="open">Open</option><option value="resolved">Resolved</option><option value="closed">Closed</option><option value="all">All</option></Select>} />
       {isLoading ? <LoadingBlock /> : (
-        <DataTable rows={data ?? []} rowKey={(r) => r.id} empty={<EmptyState title="No tickets" />} columns={[
+        <DataTable rows={rows} pager={pager} rowKey={(r) => r.id} empty={<EmptyState title="No tickets" />} columns={[
           { key: 's', header: 'Subject', primary: true, cell: (r) => <Link to={`/support/${r.id}`} className="font-semibold hover:text-brand-700">{r.subject}</Link> },
           { key: 'c', header: 'Category', cell: (r) => <span className="capitalize">{r.category}</span> },
           { key: 'p', header: 'Priority', cell: (r) => <Badge tone={r.priority === 'urgent' ? 'red' : r.priority === 'high' ? 'amber' : 'neutral'}>{r.priority}</Badge> },

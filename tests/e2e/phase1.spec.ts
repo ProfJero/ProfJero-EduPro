@@ -357,3 +357,36 @@ test('1.8d Flag details and penalties: plain-language flags with question number
   await db.end();
   await sc.close(); await tc.close();
 });
+
+test('1.9a Paging: admin lists show 25 a page with the range, the page is kept in the address, and Back works', async ({ browser }) => {
+  const pg = (await import('pg')).default;
+  const db = new pg.Client({ connectionString: process.env.DB_URL ?? 'postgresql://postgres:postgres@127.0.0.1:54322/postgres' });
+  await db.connect();
+  await db.query(`insert into public.contact_messages (name, email, topic, message, created_at)
+    select 'Paging visitor ' || g, 'visitor' || g || '@example.com', 'general', 'Paging test message number ' || g, now() - (g || ' minutes')::interval from generate_series(1, 60) g`);
+  const total = Number((await db.query(`select count(*) from public.contact_messages`)).rows[0].count);
+  await db.end();
+
+  const { page: o, ctx } = await asUser(browser, 'owner@profjero.test');
+  await o.setViewportSize({ width: 390, height: 844 });
+  await o.goto('/admin/inbox');
+  await expect(o.getByTestId('pager-status')).toHaveText(`1–25 of ${total}`);
+  await expect(o.getByText('Paging visitor 1', { exact: true })).toBeVisible();
+  await expect(o.getByRole('button', { name: 'Previous' })).toBeDisabled();
+  await o.getByRole('button', { name: 'Next' }).click();
+  await expect(o).toHaveURL(/[?&]page=2/);
+  await expect(o.getByTestId('pager-status')).toHaveText(`26–50 of ${total}`);
+  await expect(o.getByText('Paging visitor 26', { exact: true })).toBeVisible();
+  await expect(o.getByText('Paging visitor 1', { exact: true })).toHaveCount(0);
+  // A reload keeps the page; Back returns to the first page.
+  await o.reload();
+  await expect(o.getByTestId('pager-status')).toHaveText(`26–50 of ${total}`);
+  await o.goBack();
+  await expect(o.getByTestId('pager-status')).toHaveText(`1–25 of ${total}`);
+  // No sideways scrolling on a phone.
+  expect(await o.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
+  // A short list shows no pager at all.
+  await o.goto('/admin/teachers');
+  await expect(o.getByTestId('pager')).toHaveCount(0);
+  await ctx.close();
+});
