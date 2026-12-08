@@ -185,6 +185,18 @@ This task makes cheating harder, tells teachers when something suspicious happen
 - Free-tier cost: about 2 to 10 small event rows per attempt; the live monitor costs one request per 20 seconds only while a teacher watches.
 - Built in three steps behind one switch, `features.quiz_integrity`: **1.8a** integrity settings, question pools (drawn from the assessment's own questions), the event log and timeline; **1.8b** one question at a time; **1.8c** live monitor (teachers only, only while the tab is visible, its own switch, at least 20 seconds between requests) and alerts.
 
+### 1.8d Flag details and teacher-applied penalties
+Behind the same switch, `features.quiz_integrity`. Built after the 1.8a release and before 1.9.
+
+1. **Clear flag details for the teacher.** Tapping a student's flags opens a plain-language list of each event — what they did, at what time, on which question and for how long (e.g. "Left the quiz at 10:14 for 45 seconds, on question 7") — with totals at the top. Network issues are shown separately as "not the student's fault".
+2. **Teacher-applied penalties, never automatic:** deduct marks (a number), score the attempt as zero, don't count the attempt (reuses 1.7), or remove one remaining attempt. A typed reason is required for every penalty.
+3. **Safeguards:**
+   - The student sees the penalty and its reason beside their score (and in Grade history).
+   - The teacher can undo it.
+   - Every penalty and undo goes in the audit log.
+   - The score can't go below zero.
+   - Network events and leaves under 3 seconds can't be used as the reason.
+
 ### 1.9 Pagination for every data table
 Every table on the platform shows one page at a time instead of loading every row: less data on phones, lower egress.
 
