@@ -12,3 +12,4 @@ export * from './Toast';
 export * from './Page';
 export * from './DataTable';
 export * from './Pager';
+export * from './Sticky';

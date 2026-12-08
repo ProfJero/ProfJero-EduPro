@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Check, ClipboardList, ClipboardPaste, Download, EyeOff, Lock, Pencil, Plus, Search, Send, Trash2, Trophy } from 'lucide-react';
-import { Alert, Badge, Button, Card, CardBody, Checkbox, ConfirmDialog, Dialog, EmptyState, Field, Input, LoadingBlock, PageHeader, ProgressBar, Select, Textarea, useToast } from '@/components/ui';
+import { Alert, Badge, Button, Card, CardBody, Checkbox, ConfirmDialog, Dialog, EmptyState, Field, Input, LoadingBlock, PageHeader, ProgressBar, Select, StickyActions, StickyToolbar, Textarea, useToast } from '@/components/ui';
 import { supabase, unwrap } from '@/lib/supabase';
 import { fmtDate } from '@/lib/dates';
 import { cn, errorMessage } from '@/lib/utils';
@@ -120,6 +120,7 @@ function ScoreEntry({ sheet, className, roster, sectionName, onBack, onEdit }: {
   const [paste, setPaste] = useState(false);
   const [confirm, setConfirm] = useState<'release' | 'unrelease' | 'delete' | null>(null);
   const inputs = useRef<Record<string, HTMLInputElement | null>>({});
+  const search = useRef<HTMLInputElement | null>(null);
   const max = Number(sheet.max_score);
 
   useEffect(() => {
@@ -159,6 +160,8 @@ function ScoreEntry({ sheet, className, roster, sectionName, onBack, onEdit }: {
   const done = students.filter((r) => num(r.user_id) != null || val(r.user_id).absent).length;
   const avg = scored.length ? scored.reduce((a, b) => a + b, 0) / scored.length : null;
   const passMark = max / 2;
+  const saving = Object.values(state).filter((x) => x === 'saving').length;
+  const failed = Object.values(state).filter((x) => x === 'error').length;
   const status = useMutation({
     mutationFn: async (s: 'released' | 'draft') => unwrap(await supabase.from('score_sheets').update({ status: s }).eq('id', sheet.id)),
     onSuccess: (_d, s) => { setConfirm(null); void qc.invalidateQueries({ queryKey: ['score-sheets', sheet.class_id] }); toast.success(s === 'released' ? 'Scores released' : 'Scores hidden again', s === 'released' ? 'Each student was notified privately.' : undefined); },
@@ -190,10 +193,13 @@ function ScoreEntry({ sheet, className, roster, sectionName, onBack, onEdit }: {
         <Stat label={`At least half (${passMark})`} value={scored.length ? `${scored.filter((s) => s >= passMark).length}` : '—'} />
       </div>
 
-      <div className="flex flex-col gap-2 lg:flex-row lg:items-center">
-        <div className="relative flex-1"><Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-400" />
-          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Type a student’s name to find them…" aria-label="Find a student" className="pl-9"
+      {/* The search stays under the header while scrolling: type a name, Enter, type the score, Enter — and you are back here for the next name. */}
+      <StickyToolbar>
+        <div className="relative"><Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-400" />
+          <Input ref={search} enterKeyHint="go" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Type a student’s name to find them…" aria-label="Find a student" className="pl-9"
             onKeyDown={(e) => { if (e.key === 'Enter' || e.key === 'ArrowDown') { e.preventDefault(); focusRow(0); } }} /></div>
+      </StickyToolbar>
+      <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-end">
         <div className="grid grid-cols-2 gap-2 sm:flex">
           {!sheet.section_id && (sections.data?.length ?? 0) > 0 && <Select value={section} onChange={(e) => setSection(e.target.value)} aria-label="School class" className="sm:w-44"><option value="all">All school classes</option>{sections.data!.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}<option value="none">Not chosen</option></Select>}
           <Select value={sort} onChange={(e) => setSort(e.target.value as typeof sort)} aria-label="Order" className="sm:w-40"><option value="name">Name (A–Z)</option><option value="missing">Not entered first</option><option value="high">Highest first</option><option value="low">Lowest first</option></Select>
@@ -204,7 +210,7 @@ function ScoreEntry({ sheet, className, roster, sectionName, onBack, onEdit }: {
           ])}>Export</Button>
         </div>
       </div>
-      <p className="text-xs text-ink-500">Tip: type a score and press <kbd className="rounded border border-ink-200 px-1">Enter</kbd> to jump to the next student. Scores save automatically.</p>
+      <p className="text-xs text-ink-500">Tip: type a score and press <kbd className="rounded border border-ink-200 px-1">Enter</kbd> to jump to the next student — or, after a search, back to the search box. Scores save automatically.</p>
 
       {students.length ? (
         <ol className="overflow-hidden rounded-2xl border border-ink-100 bg-surface" data-no-contrast>
@@ -222,6 +228,7 @@ function ScoreEntry({ sheet, className, roster, sectionName, onBack, onEdit }: {
                     onChange={(e) => setDraft((d) => ({ ...d, [r.user_id]: { ...v, score: e.target.value.replace(/[^\d.]/g, '') } }))}
                     onBlur={() => void saveRow(r.user_id)}
                     onKeyDown={(e) => {
+                      if (e.key === 'Enter' && q.trim()) { e.preventDefault(); void saveRow(r.user_id); setQ(''); requestAnimationFrame(() => search.current?.focus()); return; }
                       if (e.key === 'Enter' || e.key === 'ArrowDown') { e.preventDefault(); void saveRow(r.user_id); focusRow(i + 1); }
                       if (e.key === 'ArrowUp') { e.preventDefault(); void saveRow(r.user_id); focusRow(i - 1); }
                     }}
@@ -241,6 +248,16 @@ function ScoreEntry({ sheet, className, roster, sectionName, onBack, onEdit }: {
           {!shown.length && <li className="p-6 text-center text-sm text-ink-500">No students match “{q}”.</li>}
         </ol>
       ) : <EmptyState title="No students to score" description={sheet.section_id ? 'No one has chosen this school class yet.' : 'Students appear here once they join the class.'} />}
+
+      {students.length > 0 && (
+        <StickyActions>
+          <span className="min-w-0 flex-1 text-sm" aria-live="polite" data-testid="scores-status"><b>{done}</b> of {students.length} entered
+            {saving ? <span className="text-ink-500"> · saving…</span> : failed ? <span className="font-semibold text-red-600"> · {failed} not saved — check the red rows</span> : done ? <span className="text-growth-700"> · all saved</span> : null}</span>
+          {sheet.status === 'released'
+            ? <Badge tone="green">Released</Badge>
+            : <Button size="sm" leftIcon={<Send className="h-4 w-4" />} disabled={!done || saving > 0} onClick={() => setConfirm('release')}>Release</Button>}
+        </StickyActions>
+      )}
 
       <Button variant="ghost" className="text-red-600" leftIcon={<Trash2 className="h-4 w-4" />} onClick={() => setConfirm('delete')}>Delete this score sheet</Button>
 

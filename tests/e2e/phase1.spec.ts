@@ -456,3 +456,76 @@ test('1.9b Paging: quiz Results 25 students a page, ticks kept across pages, nam
   await db.query(`update public.platform_settings set value = 'false' where key = 'features.extra_attempts'`);
   await db.end();
 });
+
+test('1.9c Whole-class forms on a phone: find a student, mark or score them, back to the search; Save stays in reach; school Students paged', async ({ browser }) => {
+  const CLASS = '00000000-0000-4000-c000-000000000010'; const SHEET = '00000000-0000-4000-e19c-000000000001';
+  const pg = (await import('pg')).default;
+  const db = new pg.Client({ connectionString: process.env.DB_URL ?? 'postgresql://postgres:postgres@127.0.0.1:54322/postgres' });
+  await db.connect();
+  // 40 extra students in the class (fixture users: they never log in).
+  await db.query(`
+    insert into auth.users (instance_id, id, aud, role, email, raw_user_meta_data, created_at, updated_at)
+      select '00000000-0000-0000-0000-000000000000', ('00000000-0000-4000-f19c-' || lpad(g::text, 12, '0'))::uuid, 'authenticated', 'authenticated',
+        'register' || g || '@profjero.test', jsonb_build_object('full_name', 'Register Pupil ' || lpad(g::text, 2, '0')), now(), now()
+      from generate_series(1, 40) g;
+    insert into public.school_memberships (school_id, user_id, role, status)
+      select '00000000-0000-4000-b000-000000000001', ('00000000-0000-4000-f19c-' || lpad(g::text, 12, '0'))::uuid, 'student', 'active' from generate_series(1, 40) g;
+    insert into public.class_enrolments (class_id, user_id)
+      select '${CLASS}', ('00000000-0000-4000-f19c-' || lpad(g::text, 12, '0'))::uuid from generate_series(1, 40) g;
+    insert into public.score_sheets (id, class_id, title, max_score, created_by) values ('${SHEET}', '${CLASS}', 'Register test (E2E)', 20, '00000000-0000-4000-a000-000000000006');`);
+
+  const { page: t, ctx } = await asUser(browser, 'schoolteacher@profjero.test');
+  await t.setViewportSize({ width: 390, height: 844 });
+  const inView = async (testId: string) => t.getByTestId(testId).evaluate((el) => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= window.innerHeight; });
+
+  // Roll call: search, mark, and the search box is empty and focused for the next name.
+  await t.goto(`/teach/classes/${CLASS}?tab=roll`);
+  const find = t.getByLabel('Find a student');
+  await find.fill('pupil 27');
+  await t.getByRole('radiogroup', { name: 'Attendance for Register Pupil 27' }).getByRole('radio', { name: 'Late' }).click();
+  await expect(find).toHaveValue('');
+  await expect(find).toBeFocused();
+  await expect(t.getByTestId('register-status')).toContainText('1 of');
+  await expect(t.getByTestId('register-status')).toContainText('1 not saved yet');
+  // Scrolled to the bottom of a long class, the Save bar is on screen, above the bottom navigation, and the search too.
+  await t.getByText('Register Pupil 20', { exact: true }).scrollIntoViewIfNeeded();
+  expect(await inView('sticky-actions')).toBe(true);
+  expect(await inView('sticky-toolbar')).toBe(true);
+  const bar = await t.getByTestId('sticky-actions').boundingBox();
+  const nav = await t.getByRole('navigation', { name: 'Quick navigation' }).boundingBox();
+  expect(bar!.y + bar!.height).toBeLessThanOrEqual(nav!.y);
+  await t.getByRole('button', { name: 'Save register' }).click();
+  await expect(t.getByTestId('register-status')).toContainText('saved');
+  await expect(t.getByRole('button', { name: 'Save register' })).toBeDisabled();
+
+  // Score entry: type a name, Enter, type the score, Enter — back at an empty search box; the status bar counts it.
+  await t.goto(`/teach/classes/${CLASS}?tab=scores&sheet=${SHEET}`);
+  const findScore = t.getByLabel('Find a student');
+  await findScore.fill('pupil 33');
+  await findScore.press('Enter');
+  await expect(t.getByLabel('Score for Register Pupil 33')).toBeFocused();
+  await t.keyboard.type('17');
+  await t.keyboard.press('Enter');
+  await expect(findScore).toHaveValue('');
+  await expect(findScore).toBeFocused();
+  await expect(t.getByTestId('scores-status')).toContainText('1 of');
+  await expect(t.getByTestId('scores-status')).toContainText('all saved');
+  await t.getByText('Register Pupil 25', { exact: true }).scrollIntoViewIfNeeded();
+  expect(await inView('sticky-actions')).toBe(true);
+  expect(Number((await db.query(`select score from public.score_entries where sheet_id = $1`, [SHEET])).rows[0].score)).toBe(17);
+  expect(await t.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
+  await ctx.close();
+
+  // School Students page: 25 a page, searched on the server.
+  const { page: a, ctx: actx } = await asUser(browser, 'schooladmin@profjero.test');
+  await a.setViewportSize({ width: 390, height: 844 });
+  await a.goto('/school/00000000-0000-4000-b000-000000000001/students');
+  await expect(a.getByTestId('pager-status')).toHaveText(/^1–25 of \d+$/);
+  await a.getByRole('button', { name: 'Next' }).click();
+  await expect(a.getByTestId('pager-status')).toHaveText(/^26–\d+ of \d+$/);
+  await a.getByRole('textbox', { name: 'Search', exact: true }).fill('register12@');
+  await expect(a.getByText('Register Pupil 12').locator('visible=true').first()).toBeVisible();
+  await expect(a.getByTestId('pager')).toHaveCount(0);
+  await actx.close();
+  await db.end();
+});

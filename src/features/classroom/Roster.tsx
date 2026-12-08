@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowDownAZ, Crown, Download, GraduationCap, Pencil, Plus, School, Search, Trash2, Users, X } from 'lucide-react';
-import { Alert, Avatar, Badge, Button, Card, CardBody, CardHeader, Checkbox, EmptyState, Input, LoadingBlock, Select, useToast } from '@/components/ui';
+import { Alert, Avatar, Badge, Button, Card, CardBody, CardHeader, Checkbox, EmptyState, Input, LoadingBlock, Select, StickyToolbar, useToast } from '@/components/ui';
 import { supabase, unwrap } from '@/lib/supabase';
 import { fmtDate, fromNow } from '@/lib/dates';
 import { cn, errorMessage } from '@/lib/utils';
@@ -105,10 +105,13 @@ export function ClassRoster({ classId, className, canEdit }: { classId: string; 
         </div>
       </div>
 
-      <div className="flex flex-col gap-2 lg:flex-row lg:items-center">
-        <div className="relative flex-1"><Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-400" />
-          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by name or nickname…" aria-label="Search students" className="pl-9" />
+      {/* The search stays under the header while scrolling a long class. */}
+      <StickyToolbar>
+        <div className="relative"><Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-400" />
+          <Input enterKeyHint="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by name or nickname…" aria-label="Search students" className="pl-9 pr-9" />
           {q && <button onClick={() => setQ('')} className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-ink-400 hover:text-ink-700" aria-label="Clear search"><X className="h-4 w-4" /></button>}</div>
+      </StickyToolbar>
+      <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-end">
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:flex">
           <Select value={section} onChange={(e) => setSection(e.target.value)} aria-label="Filter by school class" className="lg:w-44">
             <option value="all">All school classes</option>{(sections.data ?? []).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}<option value="none">Not chosen yet</option>

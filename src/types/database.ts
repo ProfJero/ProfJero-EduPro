@@ -2563,8 +2563,8 @@ isOneToOne: false
             }[]
                            },
 "school_people":
-{ Args: { "p_role"?: Database["public"]['Enums']["school_role"],"p_school": string }; Returns: {
-              "avatar_url": string,"classes": (string)[],"email": string,"full_name": string,"joined_at": string,"membership_id": string,"role": Database["public"]['Enums']["school_role"],"status": Database["public"]['Enums']["membership_status"],"student_number": string,"user_id": string
+{ Args: { "p_limit"?: number,"p_offset"?: number,"p_role"?: Database["public"]['Enums']["school_role"],"p_school": string,"p_search"?: string }; Returns: {
+              "avatar_url": string,"classes": (string)[],"email": string,"full_name": string,"joined_at": string,"membership_id": string,"role": Database["public"]['Enums']["school_role"],"status": Database["public"]['Enums']["membership_status"],"student_number": string,"total_count": number,"user_id": string
             }[]
                            },
 "school_report":

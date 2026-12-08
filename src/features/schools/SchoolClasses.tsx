@@ -11,6 +11,7 @@ import { ClassroomPanel, useRoomMembers } from '@/features/classroom/ClassroomPa
 import { RollCall } from '@/features/classroom/TeacherClass';
 import { useClassInfo } from '@/features/classroom/ClassRoom';
 import { useSchoolClasses, useSchoolPeople } from './queries';
+import { matchesSearch } from '@/features/classroom/Roster';
 
 export function useAcademicYears(schoolId?: string) {
   return useQuery({ queryKey: ['academic-years', schoolId], enabled: Boolean(schoolId), queryFn: async () => unwrap(await supabase.from('academic_years').select('id, name, starts_on, ends_on, is_current').eq('school_id', schoolId!).order('starts_on', { ascending: false })) });
@@ -68,6 +69,7 @@ export function SchoolClassPage() {
   const schoolCourses = useQuery({ queryKey: ['school-course-list', schoolId], queryFn: async () => unwrap(await supabase.from('courses').select('id, title, status').or(`school_id.eq.${schoolId},and(status.eq.published,visibility.eq.public)`).order('title').limit(300)) });
   const [addT, setAddT] = useState({ user: '', subject: '', isCT: false });
   const [addS, setAddS] = useState('');
+  const [find, setFind] = useState('');
   const [addC, setAddC] = useState('');
   const refresh = () => { void qc.invalidateQueries({ queryKey: ['class-teachers', classId] }); void qc.invalidateQueries({ queryKey: ['room-members', 'class', classId] }); void qc.invalidateQueries({ queryKey: ['class-courses', classId] }); void qc.invalidateQueries({ queryKey: ['school-people', schoolId] }); };
   const act = async (p: PromiseLike<{ error: { message: string } | null }>, ok: string) => { const { error } = await p; if (error) toast.error('Action failed', error.message); else { toast.success(ok); refresh(); } };
@@ -96,7 +98,8 @@ export function SchoolClassPage() {
               </div>
             </CardBody></Card>
             <Card><CardHeader title={`Students (${learnerIds.size})`} /><CardBody className="space-y-3">
-              <ul className="max-h-96 divide-y divide-ink-100 overflow-y-auto">{(members.data ?? []).filter((m) => m.member_role === 'learner').map((m) => (
+              {learnerIds.size > 8 && <Input value={find} onChange={(e) => setFind(e.target.value)} placeholder="Find a student…" aria-label="Find a student in this class" enterKeyHint="search" />}
+              <ul className="max-h-96 divide-y divide-ink-100 overflow-y-auto">{(members.data ?? []).filter((m) => m.member_role === 'learner' && matchesSearch({ full_name: m.name }, find)).map((m) => (
                 <li key={m.user_id} className="flex items-center gap-3 py-2 text-sm"><Avatar name={m.name} src={m.avatar_url} size={28} /><span className="flex-1">{m.name}</span><button aria-label={`Remove ${m.name}`} className="text-ink-400 hover:text-red-600" onClick={() => act(supabase.from('class_enrolments').update({ status: 'removed' }).eq('class_id', cls.id).eq('user_id', m.user_id), 'Student removed from class')}><Trash2 className="h-4 w-4" /></button></li>
               ))}</ul>
               <div className="flex gap-2 rounded-xl bg-ink-50 p-3">

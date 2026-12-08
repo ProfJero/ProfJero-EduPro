@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { BarChart3, BookOpen, Plus, CalendarCheck, Check, ClipboardList, Crown, KeyRound, Presentation, Users, UsersRound, Video } from 'lucide-react';
-import { Avatar, Badge, Button, ButtonLink, Card, CardBody, CardHeader, EmptyState, Input, LoadingBlock, PageHeader, Select, Tabs, useToast } from '@/components/ui';
+import { Avatar, Badge, Button, ButtonLink, Card, CardBody, CardHeader, EmptyState, Input, LoadingBlock, PageHeader, Select, StickyActions, StickyToolbar, Tabs, useToast } from '@/components/ui';
 import { supabase, unwrap } from '@/lib/supabase';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/features/authentication/AuthProvider';
@@ -73,17 +73,33 @@ export function RollCall({ classId }: { classId: string }) {
   const existing = useQuery({ queryKey: ['attendance', classId, date], queryFn: async () => unwrap(await supabase.from('class_attendance').select('user_id, status, note').eq('class_id', classId).eq('attendance_date', date)) });
   const [marks, setMarks] = useState<Record<string, Status>>({});
   const [busy, setBusy] = useState(false);
+  const search = useRef<HTMLInputElement | null>(null);
   useEffect(() => { setMarks(Object.fromEntries((existing.data ?? []).map((r) => [r.user_id, r.status as Status]))); }, [existing.data]);
   const counts = useMemo(() => STATUSES.map((s) => ({ ...s, n: Object.values(marks).filter((m) => m === s.v).length })), [marks]);
+  const saved = useMemo(() => new Map((existing.data ?? []).map((r) => [r.user_id, r.status])), [existing.data]);
+  const unsaved = Object.entries(marks).filter(([uid, st]) => saved.get(uid) !== st).length;
+  const marked = allStudents.filter((s) => marks[s.user_id]).length;
+  // Mark a student found by name, then go straight back to an empty search box for the next name.
+  const mark = (uid: string, st: Status) => {
+    setMarks((m) => ({ ...m, [uid]: st }));
+    if (q.trim()) { setQ(''); requestAnimationFrame(() => search.current?.focus()); }
+  };
+  const save = async () => {
+    setBusy(true);
+    const rows = Object.entries(marks).map(([user_id, status]) => ({ class_id: classId, user_id, attendance_date: date, status, marked_by: user!.id }));
+    const { error } = await supabase.from('class_attendance').upsert(rows, { onConflict: 'class_id,user_id,attendance_date' });
+    setBusy(false);
+    if (error) toast.error('Register not saved', error.message); else { toast.success('Register saved'); void qc.invalidateQueries({ queryKey: ['attendance', classId] }); }
+  };
   if (members.isLoading) return <LoadingBlock />;
   return (
     <Card>
       <CardHeader title="Roll call" description="Mark the register for the day. Learners can see their own attendance." action={<Input type="date" value={date} max={today} onChange={(e) => setDate(e.target.value)} aria-label="Date" className="w-44" />} />
       <CardBody className="space-y-4">
-        <div className="flex flex-col gap-2 sm:flex-row">
-          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a student…" aria-label="Find a student" />
+        <StickyToolbar className="flex flex-col gap-2 sm:flex-row">
+          <Input ref={search} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a student…" aria-label="Find a student" enterKeyHint="search" />
           {(sections.data?.length ?? 0) > 0 && <Select value={section} onChange={(e) => setSection(e.target.value)} aria-label="School class" className="sm:w-52"><option value="all">All school classes</option>{sections.data!.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}<option value="none">Not chosen</option></Select>}
-        </div>
+        </StickyToolbar>
         <div className="flex flex-wrap gap-2">
           <Badge tone="brand">{students.length} of {allStudents.length} students</Badge>
           <Button size="sm" variant="secondary" onClick={() => setMarks((m) => ({ ...m, ...Object.fromEntries(students.map((s) => [s.user_id, m[s.user_id] ?? 'present'])) }))} leftIcon={<Check className="h-4 w-4" />}>Mark everyone shown present</Button>
@@ -96,20 +112,19 @@ export function RollCall({ classId }: { classId: string }) {
               <span className="min-w-0 flex-1 font-medium">{s.name}</span>
               <div className="flex gap-1" role="radiogroup" aria-label={`Attendance for ${s.name}`}>
                 {STATUSES.map((st) => (
-                  <button key={st.v} role="radio" aria-checked={marks[s.user_id] === st.v} onClick={() => setMarks((m) => ({ ...m, [s.user_id]: st.v }))}
+                  <button key={st.v} role="radio" aria-checked={marks[s.user_id] === st.v} onClick={() => mark(s.user_id, st.v)}
                     className={cn('rounded-lg border px-2.5 py-1 text-xs font-semibold', marks[s.user_id] === st.v ? st.cls : 'border-ink-200 text-ink-600 hover:border-ink-300')}>{st.label}</button>
                 ))}
               </div>
             </li>
           ))}</ul>
         ) : <EmptyState title={allStudents.length ? 'No students match' : 'No students in this class yet'} />}
-        {allStudents.length > 0 && <Button loading={busy} disabled={!Object.keys(marks).length} onClick={async () => {
-          setBusy(true);
-          const rows = Object.entries(marks).map(([user_id, status]) => ({ class_id: classId, user_id, attendance_date: date, status, marked_by: user!.id }));
-          const { error } = await supabase.from('class_attendance').upsert(rows, { onConflict: 'class_id,user_id,attendance_date' });
-          setBusy(false);
-          if (error) toast.error('Register not saved', error.message); else { toast.success('Register saved'); void qc.invalidateQueries({ queryKey: ['attendance', classId] }); }
-        }}>Save register</Button>}
+        {allStudents.length > 0 && (
+          <StickyActions>
+            <span className="min-w-0 flex-1 text-sm" aria-live="polite" data-testid="register-status"><b>{marked}</b> of {allStudents.length} marked{unsaved ? <span className="font-semibold text-sun-700"> · {unsaved} not saved yet</span> : marked ? <span className="text-growth-700"> · saved</span> : null}</span>
+            <Button loading={busy} disabled={!unsaved} onClick={() => void save()}>Save register</Button>
+          </StickyActions>
+        )}
       </CardBody>
     </Card>
   );

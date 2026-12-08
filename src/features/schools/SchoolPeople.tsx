@@ -7,7 +7,8 @@ import { Alert, Avatar, Badge, Button, Card, CardBody, DataTable, Dialog, EmptyS
 import { supabase } from '@/lib/supabase';
 import { fmtDate } from '@/lib/dates';
 import { downloadCsv, errorMessage } from '@/lib/utils';
-import { useInvitations, useSchoolClasses, useSchoolPeople, type Person } from './queries';
+import { fetchAllSchoolPeople, useInvitations, usePagedSchoolPeople, useSchoolClasses, useSchoolPeople, type Person } from './queries';
+import { useSearchBox } from '@/lib/paging';
 
 export function SchoolStudents() {
   return <PeoplePage role="student" title="Students" description="Add students individually, import a class list from CSV, and manage class membership." />;
@@ -20,20 +21,24 @@ function PeoplePage({ role, title, description }: { role: 'student' | 'teacher';
   const { schoolId } = useParams();
   const qc = useQueryClient();
   const toast = useToast();
-  const people = useSchoolPeople(schoolId, role);
+  // 25 a page, searched on the server; the search and page are kept in the address.
+  const { q, term, setTerm } = useSearchBox();
+  const people = usePagedSchoolPeople(schoolId, role, q);
   const admins = useSchoolPeople(schoolId, 'school_admin');
   const invites = useInvitations(schoolId);
   const classes = useSchoolClasses(schoolId);
   const [adding, setAdding] = useState(false);
   const [importing, setImporting] = useState(false);
   const [placing, setPlacing] = useState<Person | null>(null);
-  const [q, setQ] = useState('');
   const refresh = () => { void qc.invalidateQueries({ queryKey: ['school-people', schoolId] }); void qc.invalidateQueries({ queryKey: ['school-invitations', schoolId] }); void qc.invalidateQueries({ queryKey: ['school-report', schoolId] }); };
   const setStatus = async (p: Person, status: 'active' | 'suspended' | 'removed') => {
     const { error } = await supabase.from('school_memberships').update({ status }).eq('id', p.membership_id);
     if (error) toast.error('Could not update', error.message); else { toast.success(`Membership ${status}`); refresh(); }
   };
-  const rows = (people.data ?? []).filter((p) => `${p.full_name} ${p.email ?? ''} ${p.student_number ?? ''}`.toLowerCase().includes(q.toLowerCase()));
+  const exportAll = async () => {
+    const all = await fetchAllSchoolPeople(schoolId!, role);
+    downloadCsv(`${role}s.csv`, all.map((p) => ({ name: p.full_name, email: p.email ?? '', student_number: p.student_number ?? '', classes: p.classes.join('; '), status: p.status, joined: p.joined_at })));
+  };
   const roleInvites = (invites.data ?? []).filter((i) => i.role === role);
   return (
     <div>
@@ -42,12 +47,12 @@ function PeoplePage({ role, title, description }: { role: 'student' | 'teacher';
         <Button leftIcon={<UserPlus className="h-4 w-4" />} onClick={() => setAdding(true)}>{role === 'student' ? 'Add student' : 'Invite teacher'}</Button>
       </>} />
       <Tabs tabs={[
-        { value: 'members', label: title, count: people.data?.length, content: (
+        { value: 'members', label: title, count: people.data && !q ? people.total : undefined, content: (
           <div className="space-y-4">
-            <div className="flex flex-wrap gap-2"><Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name, email or number" aria-label="Search" className="max-w-sm" /><span className="flex-1" />
-              <Button variant="outline" size="sm" leftIcon={<Download className="h-4 w-4" />} disabled={!rows.length} onClick={() => downloadCsv(`${role}s.csv`, rows.map((p) => ({ name: p.full_name, email: p.email ?? '', student_number: p.student_number ?? '', classes: p.classes.join('; '), status: p.status, joined: p.joined_at })))}>Export</Button></div>
+            <div className="flex flex-wrap gap-2"><Input value={term} onChange={(e) => setTerm(e.target.value)} placeholder={role === 'student' ? 'Search name, email or number' : 'Search name or email'} aria-label="Search" className="max-w-sm" /><span className="flex-1" />
+              <Button variant="outline" size="sm" leftIcon={<Download className="h-4 w-4" />} disabled={!people.total && !q} onClick={() => void exportAll().catch((e) => toast.error('Could not export', errorMessage(e)))}>Export all</Button></div>
             {people.isLoading ? <LoadingBlock /> : (
-              <DataTable rows={rows} rowKey={(r) => r.membership_id} empty={<EmptyState icon={<Users className="h-7 w-7" />} title={`No ${role}s yet`} action={<Button onClick={() => setAdding(true)}>{role === 'student' ? 'Add a student' : 'Invite a teacher'}</Button>} />} columns={[
+              <DataTable rows={people.rows} pager={people.pager} rowKey={(r) => r.membership_id} empty={<EmptyState icon={<Users className="h-7 w-7" />} title={q ? `No ${role}s match` : `No ${role}s yet`} action={<Button onClick={() => setAdding(true)}>{role === 'student' ? 'Add a student' : 'Invite a teacher'}</Button>} />} columns={[
                 { key: 'n', header: 'Name', primary: true, cell: (r) => <span className="inline-flex items-center gap-2"><Avatar name={r.full_name} src={r.avatar_url} size={28} />{r.full_name || '—'}</span> },
                 { key: 'e', header: 'Email', cell: (r) => <span className="text-ink-600">{r.email}</span> },
                 ...(role === 'student' ? [{ key: 'sn', header: 'Student no.', cell: (r: Person) => r.student_number ?? '—' }] : []),
