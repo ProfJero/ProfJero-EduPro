@@ -18,7 +18,7 @@ export function useTeachingTargets() {
   const classes = useTeachingClasses();
   const options = [
     ...(courses.data ?? []).map((c) => ({ v: `course:${c.id}`, l: `Course · ${c.title}` })),
-    ...(classes.data ?? []).map((c) => ({ v: `class:${c.id}`, l: `Class · ${c.name}${c.stream ? ` ${c.stream}` : ''} — ${c.school?.name ?? ''}` })),
+    ...(classes.data ?? []).map((c) => ({ v: `class:${c.id}`, l: `Class · ${c.name}${c.stream ? ` ${c.stream}` : ''}${c.school?.name ? ` — ${c.school.name}` : ''}` })),
   ];
   return { options, loading: courses.isLoading || classes.isLoading, courseIds: (courses.data ?? []).map((c) => c.id), classIds: (classes.data ?? []).map((c) => c.id) };
 }
