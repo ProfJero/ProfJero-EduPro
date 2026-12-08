@@ -2387,7 +2387,7 @@ isOneToOne: false
                            },
 "my_grade_history":
 { Args: { "p_before"?: string,"p_before_key"?: string,"p_limit"?: number }; Returns: {
-              "absent": boolean,"class_average": number,"graded_at": string,"group_id": string,"group_name": string,"item_id": string,"kind": string,"link": string,"max_score": number,"pct": number,"row_key": string,"score": number,"title": string
+              "absent": boolean,"attempts": Json,"class_average": number,"graded_at": string,"group_id": string,"group_name": string,"item_id": string,"kind": string,"link": string,"max_score": number,"pct": number,"row_key": string,"score": number,"title": string
             }[]
                            },
 "my_grades":

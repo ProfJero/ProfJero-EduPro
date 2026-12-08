@@ -74,6 +74,8 @@ test('learner sees only their own released results, newest first, with safe clas
   assert.deepEqual(data.map((r) => r.title), ['Essay', 'Mid-term exam', 'History quiz A3 small', 'History quiz A1'], 'released only, newest first');
   const a1 = data.find((r) => r.item_id === A1);
   assert.equal(Number(a1.pct), 80, 'best attempt');
+  assert.deepEqual(a1.attempts.map((t) => [t.no, Number(t.pct)]), [[1, 40], [2, 80]], 'both attempts listed for the “2 attempts” note');
+  assert.equal(data.find((r) => r.item_id === SHEET).attempts, null, 'only quizzes have attempts');
   assert.equal(Number(a1.class_average), Math.round(((80 + 50 + 60 + 70 + 90 + 100 + 40) / 7) * 10) / 10, 'average of each learner’s best');
   assert.equal(data.find((r) => r.item_id === A3).class_average, null, 'fewer than 5 marks: no average');
   assert.equal(data.find((r) => r.item_id === SHEET).class_average, null, 'score sheet with 1 mark: no average');

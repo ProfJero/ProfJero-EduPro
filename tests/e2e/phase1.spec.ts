@@ -70,6 +70,12 @@ test('1.1 Grade history: switched on by the owner, then the learner pages throug
       select id, '00000000-0000-4000-a000-000000000003', 1, 'graded', now() - (substring(title from '\\d+$')::int || ' days')::interval from a returning id, assessment_id, submitted_at)
     insert into public.assessment_results (attempt_id, assessment_id, user_id, score, max_score, percentage, passed, graded_at)
     select t.id, t.assessment_id, '00000000-0000-4000-a000-000000000003', 20, 30, 66.67, true, t.submitted_at from t`);
+  // A second, lower attempt at the newest quiz → the row shows a "2 attempts" note.
+  await db.query(`
+    with t as (insert into public.assessment_attempts (assessment_id, user_id, attempt_no, status, submitted_at)
+      select id, '00000000-0000-4000-a000-000000000003', 2, 'graded', now() - interval '12 hours' from public.assessments where title = 'History check 01' returning id, assessment_id, submitted_at)
+    insert into public.assessment_results (attempt_id, assessment_id, user_id, score, max_score, percentage, passed, graded_at)
+    select t.id, t.assessment_id, '00000000-0000-4000-a000-000000000003', 10, 30, 33.33, false, t.submitted_at from t`);
   await db.end();
 
   const { page: l, ctx: lc } = await asUser(browser, 'learner@profjero.test');
@@ -89,9 +95,13 @@ test('1.1 Grade history: switched on by the owner, then the learner pages throug
   await l.reload();
   await l.getByRole('link', { name: 'Grade history' }).click();
   await expect(l.getByTestId('history-chart')).toBeVisible();
-  const items = l.getByTestId('history-list').locator('li');
+  const items = l.getByTestId('history-list').locator(':scope > li');
   await expect(items).toHaveCount(20);
   await expect(items.first()).toContainText('History check 01'); // newest first
+  const note = items.first().getByTestId('attempts-note');
+  await note.getByText('2 attempts').click();
+  await expect(note.getByText('Attempt 2')).toBeVisible();
+  await expect(note.locator('li').filter({ hasText: 'Attempt 1' })).toContainText('Best — counts');
   await l.getByRole('button', { name: 'Show 20 more' }).click();
   await expect(items).toHaveCount(22);
   await expect(l.getByRole('button', { name: 'Show 20 more' })).toHaveCount(0);

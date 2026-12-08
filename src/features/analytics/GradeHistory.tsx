@@ -9,7 +9,7 @@ import { cn } from '@/lib/utils';
 import { useFeature } from '@/lib/features';
 
 const PAGE = 20;
-type Row = { row_key: string; kind: string; item_id: string; title: string; group_id: string | null; group_name: string | null; score: number | null; max_score: number | null; pct: number | null; absent: boolean; class_average: number | null; graded_at: string; link: string };
+type Row = { row_key: string; kind: string; item_id: string; title: string; group_id: string | null; group_name: string | null; score: number | null; max_score: number | null; pct: number | null; absent: boolean; class_average: number | null; graded_at: string; link: string; attempts: { no: number; pct: number | null; at: string | null; not_counted: boolean }[] | null };
 
 // Validated categorical palette (light / dark), assigned in fixed order by course name — never cycled.
 const SERIES = [
@@ -73,7 +73,7 @@ export function GradeHistory() {
             </ul>
           </CardBody></Card>
           {q.hasNextPage && <div className="text-center"><Button variant="outline" loading={q.isFetchingNextPage} onClick={() => q.fetchNextPage()}>Show 20 more</Button></div>}
-          <p className="text-xs text-ink-500">Class averages appear only when at least 5 learners have a mark, so nobody's score can be worked out. Quizzes taken more than once show your best attempt.</p>
+          <p className="text-xs text-ink-500">Class averages appear only when at least 5 learners have a mark, so nobody's score can be worked out. Quizzes taken more than once show your best attempt; tap “2 attempts” to see each one.</p>
         </>
       )}
     </div>
@@ -86,8 +86,37 @@ function FilterChip({ active, onClick, children }: { active: boolean; onClick: (
 
 function HistoryRow({ r, color }: { r: Row; color?: string }) {
   const pct = r.pct == null ? null : Math.round(Number(r.pct));
+  const tries = r.attempts ?? [];
+  const counted = tries.filter((t) => !t.not_counted && t.pct != null);
+  const bestNo = counted.length ? counted.reduce((b, t) => (Number(t.pct) > Number(b.pct) ? t : b)).no : null;
   return (
-    <li><Link to={r.link} className="flex items-center gap-3 px-4 py-3 hover:bg-ink-50">
+    <li>{tries.length > 1 ? (
+      <>
+        <RowLink r={r} pct={pct} color={color} />
+        <details className="group px-4 pb-3 pl-9" data-testid="attempts-note">
+          <summary className="inline-flex cursor-pointer list-none items-center gap-1 rounded-full bg-ink-50 px-2.5 py-0.5 text-xs font-semibold text-ink-700 hover:bg-ink-100 [&::-webkit-details-marker]:hidden">
+            {tries.length} attempts<span aria-hidden className="transition group-open:rotate-180">▾</span>
+          </summary>
+          <ul className="mt-2 space-y-1 text-xs text-ink-600">
+            {tries.map((t) => (
+              <li key={t.no} className="flex flex-wrap items-center gap-x-2">
+                <span className="font-semibold text-ink-800">Attempt {t.no}</span>
+                <span className={cn('tabular-nums', t.not_counted && 'text-ink-400 line-through')}>{t.pct == null ? '—' : `${Math.round(Number(t.pct))}%`}</span>
+                {t.at && <span>· {fmtDate(t.at)}</span>}
+                {t.no === bestNo && <Badge tone="green">Best — counts</Badge>}
+                {t.not_counted && <Badge tone="amber">Not counted</Badge>}
+              </li>
+            ))}
+          </ul>
+        </details>
+      </>
+    ) : <RowLink r={r} pct={pct} color={color} />}</li>
+  );
+}
+
+function RowLink({ r, pct, color }: { r: Row; pct: number | null; color?: string }) {
+  return (
+    <Link to={r.link} className="flex items-center gap-3 px-4 py-3 hover:bg-ink-50">
       <span className={cn('h-2.5 w-2.5 shrink-0 rounded-full', color ?? 'bg-ink-300')} aria-hidden />
       <span className="min-w-0 flex-1">
         <span className="block truncate font-semibold text-ink-900">{r.title}</span>
@@ -100,7 +129,7 @@ function HistoryRow({ r, color }: { r: Row; color?: string }) {
         </>}
         <span className="block text-xs tabular-nums text-ink-500">{r.class_average != null ? `Class avg ${Math.round(Number(r.class_average))}%` : 'Class avg —'}</span>
       </span>
-    </Link></li>
+    </Link>
   );
 }
 
