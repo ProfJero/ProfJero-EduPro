@@ -50,7 +50,8 @@ export function AssessmentStart() {
   });
   const mine = useMyAssessments();
   const me = mine.data?.find((x) => x.id === assessmentId);
-  const qCount = useQuery({ queryKey: ['assessment-qcount', assessmentId], queryFn: async () => (await supabase.from('assessment_questions').select('question_id', { count: 'exact', head: true }).eq('assessment_id', assessmentId!)).count });
+  // (A question count used to be fetched here, but learners can't read the question list before
+  // starting, so it always showed "0 questions". Removed: one request fewer per page load.)
   if (isLoading || mine.isLoading) return <LoadingBlock />;
   if (!a) return <EmptyState title="Assessment not available" description="It may not be published yet, or it isn't part of your courses." />;
   const grant = me?.grant ?? null;
@@ -72,7 +73,7 @@ export function AssessmentStart() {
           </div>
           {grant && <Alert tone="success" title={`Your teacher gave you ${grant.extra_attempts === 1 ? 'an extra attempt' : `${grant.extra_attempts} extra attempts`}`}>{grant.reason}{grant.close_at && closesAt === grant.close_at ? ` · your deadline is ${fmtDateTime(grant.close_at)}` : ''}{grant.extra_minutes && a.duration_minutes ? ` · ${grant.extra_minutes} min extra time` : ''}</Alert>}
           {a.instructions && <div><h2 className="font-bold">Instructions</h2><p className="mt-1 whitespace-pre-wrap text-ink-700">{a.instructions}</p></div>}
-          {qCount.data != null && <p className="text-sm text-ink-500">{qCount.data} question{qCount.data === 1 ? '' : 's'} · your answers save automatically as you go.</p>}
+          <p className="text-sm text-ink-500">Your answers save automatically as you go, and are kept on your phone if the connection drops.</p>
           {integrityOn && canStart && <StudentNotice s={effectiveIntegrity(integDefaults, a.integrity as Partial<IntegritySettings> | null)} />}
           {a.duration_minutes && <Alert tone="warning">Once you start, the timer keeps running even if you close the page. Your attempt is submitted automatically when time runs out.</Alert>}
           {win === 'not_open' && <Alert tone="info">This assessment opens {fmtDateTime(a.opens_at)}.</Alert>}
