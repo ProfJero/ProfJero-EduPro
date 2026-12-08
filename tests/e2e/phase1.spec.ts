@@ -708,3 +708,91 @@ test('1.6 Teacher tools: import an Excel (Windows, semicolon) CSV with a mistake
   await db.query(`update public.platform_settings set value = 'false'::jsonb where key = 'features.teacher_tools'`);
   await db.end();
 });
+
+test('1.8b One question at a time: no going back, blank-answer check, right/wrong, offline wait added to the timer, teacher timeline', async ({ browser }) => {
+  const QUIZ = '00000000-0000-4000-e182-000000000001'; const BANK = '00000000-0000-4000-e182-000000000002';
+  const Q = [1, 2, 3].map((n) => `00000000-0000-4000-e182-00000000001${n}`);
+  const R = [1, 2, 3].map((n) => `00000000-0000-4000-e182-00000000002${n}`);
+  const W = [1, 2, 3].map((n) => `00000000-0000-4000-e182-00000000003${n}`);
+  const pg = (await import('pg')).default;
+  const db = new pg.Client({ connectionString: process.env.DB_URL ?? 'postgresql://postgres:postgres@127.0.0.1:54322/postgres' });
+  await db.connect();
+  await db.query(`insert into public.question_banks (id, title, owner_id) values ('${BANK}', 'E2E one at a time', '00000000-0000-4000-a000-000000000006')`);
+  for (let k = 0; k < 3; k++) {
+    await db.query(`insert into public.questions (id, bank_id, type, prompt, marks, explanation) values ($1, $2, 'multiple_choice', $3, 1, $4)`, [Q[k], BANK, `Capital question ${k + 1}`, `Explanation ${k + 1}`]);
+    await db.query(`insert into public.question_options (id, question_id, label, position) values ($1, $2, $3, 0), ($4, $2, $5, 1)`, [R[k], Q[k], `Right ${k + 1}`, W[k], `Wrong ${k + 1}`]);
+    await db.query(`insert into public.question_answer_keys (question_id, answer) values ($1, $2)`, [Q[k], { correct: [R[k]] }]);
+  }
+  await db.query(`insert into public.assessments (id, title, class_id, status, max_attempts, duration_minutes, closes_at, results_visibility, show_correct_answers, created_by, integrity)
+    values ($1, 'One at a time (E2E)', '00000000-0000-4000-c000-000000000010', 'published', 1, 20, now() + interval '1 day', 'immediate', true, '00000000-0000-4000-a000-000000000006',
+      '{"delivery": "one_at_a_time", "instant_feedback": true}')`, [QUIZ]);
+  for (let k = 0; k < 3; k++) await db.query(`insert into public.assessment_questions (assessment_id, question_id, position) values ($1, $2, $3)`, [QUIZ, Q[k], k]);
+  await db.query(`update public.platform_settings set value = 'true' where key = 'features.quiz_integrity'`);
+
+  const sc = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const s = await sc.newPage();
+  const { login } = await import('./helpers');
+  await login(s, 'student@profjero.test');
+  await s.goto(`/learn/assessments/${QUIZ}`);
+  await expect(s.getByText('Questions come one at a time and you can’t go back')).toBeVisible();
+  await s.getByRole('button', { name: 'Start assessment' }).click();
+  await expect(s).toHaveURL(/\/learn\/assessments\/attempt\//);
+  const attemptId = s.url().split('/').pop()!;
+  await expect(s.getByTestId('question-of')).toContainText('Question 1 of 3');
+  await expect(s.getByText('Capital question 2')).toHaveCount(0);
+  await expect(s.getByRole('button', { name: 'Previous' })).toHaveCount(0);
+
+  // An empty answer asks first.
+  await s.getByTestId('submit-answer').click();
+  await expect(s.getByText('Leave this question blank?')).toBeVisible();
+  await expect(s.getByText('You can’t come back to it.')).toBeVisible();
+  await s.getByRole('button', { name: 'Cancel' }).click();
+  // A wrong answer: right/wrong, the correct answer (show correct answers is on) and the explanation.
+  await s.getByText('Wrong 1').click();
+  await s.getByTestId('submit-answer').click();
+  const fb = s.getByTestId('instant-feedback');
+  await expect(fb).toContainText('Not quite');
+  await expect(fb).toContainText('Correct answer: Right 1');
+  await expect(fb).toContainText('Explanation 1');
+  await fb.getByRole('button', { name: 'Next question' }).click();
+  await expect(s.getByTestId('question-of')).toContainText('Question 2 of 3');
+
+  // The connection drops while sending: kept on the phone, then sent; the wait goes back on the timer.
+  await s.getByText('Right 2').click();
+  await sc.setOffline(true);
+  await s.getByTestId('submit-answer').click();
+  await expect(s.getByText('Saved on this phone — sending when you’re back online')).toBeVisible();
+  expect(await s.evaluate((id) => localStorage.getItem(`pje:attempt-answer:${id}`), attemptId)).toContain(R[1]);
+  await s.waitForTimeout(6500);
+  await sc.setOffline(false);
+  await expect(fb).toContainText('Correct');
+  await expect(s.getByText(/was added to your timer for the time you waited offline/)).toBeVisible();
+  await fb.getByRole('button', { name: 'Next question' }).click();
+
+  // Reload: still on question 3, earlier questions are not offered again.
+  await s.reload();
+  await expect(s.getByTestId('question-of')).toContainText('Question 3 of 3');
+  await expect(s.getByText('Capital question 1')).toHaveCount(0);
+  await s.getByTestId('submit-answer').click();
+  await s.getByRole('button', { name: 'Leave it blank' }).click();
+  await expect(fb).toContainText('Not quite');
+  await fb.getByRole('button', { name: 'Finish' }).click();
+  await expect(s.getByTestId('hand-in')).toContainText('You’ve answered all 3 questions.');
+  await s.getByRole('button', { name: 'Hand in' }).click();
+  await s.getByRole('button', { name: 'Submit now' }).click();
+  await expect(s.getByText('Score 1 / 3')).toBeVisible();
+
+  // The teacher sees the wait as a network issue, never a flag.
+  const { page: t, ctx: tc } = await asUser(browser, 'schoolteacher@profjero.test');
+  await t.goto(`/teach/attempts/${attemptId}`);
+  const tl = t.getByTestId('integrity-timeline');
+  await expect(tl).toContainText('Network issues (never count against the student)');
+  await expect(tl).toContainText(/Waiting for the next question · \d+ s added to the timer/);
+  await t.goto(`/teach/assessments/${QUIZ}?tab=settings`);
+  await expect(t.getByTestId('delivery-settings')).toContainText('One question at a time');
+  await expect(t.getByLabel('Show right/wrong after each question')).toBeChecked();
+
+  await db.query(`update public.platform_settings set value = 'false' where key = 'features.quiz_integrity'`);
+  await db.end();
+  await sc.close(); await tc.close();
+});

@@ -189,7 +189,7 @@ function IntegrityDefaults() {
       <CardBody className="space-y-4" data-testid="integrity-defaults">
         <div><h2 className="text-lg font-extrabold">Quiz integrity defaults</h2>
           <p className="text-sm text-ink-600">Used by every assessment whose teacher hasn’t changed them. Applied only while “Quiz integrity” is switched on above. Question pools are set on each assessment.</p></div>
-        <IntegrityFields value={v} onChange={setV} />
+        <IntegrityFields admin value={v} onChange={setV} />
         <Button loading={save.isPending} onClick={() => save.mutate(v)}>Save defaults</Button>
       </CardBody>
     </Card>

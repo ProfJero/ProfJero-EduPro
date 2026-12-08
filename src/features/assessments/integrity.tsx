@@ -10,14 +10,21 @@ import { cn } from '@/lib/utils';
 export type IntegritySettings = {
   pool_size?: number | null; block_copy: boolean; watermark: boolean; fullscreen: boolean; hide_on_leave: boolean;
   leave_limit: number; on_limit: 'warn' | 'submit';
+  /** 1.8b: all questions at once (default) or one at a time, no going back. */
+  delivery: Delivery; instant_feedback: boolean;
+  /** 1.8b: the modes teachers may choose (platform defaults only). */
+  allowed_delivery?: Delivery[];
 };
+export type Delivery = 'all_at_once' | 'one_at_a_time';
+export const DELIVERY_LABEL: Record<Delivery, string> = { all_at_once: 'All at once', one_at_a_time: 'One question at a time' };
 export type AttemptIntegrity = Omit<IntegritySettings, 'pool_size'> & { leaves: number };
 export type AttemptEvent = { id?: number; type: EventType; at: string; seconds: number; counts: boolean; detail: string | null; question_no?: number | null };
 export type EventType = 'left' | 'fullscreen_exit' | 'copy_paste' | 'resize' | 'offline' | 'rejoined';
 /** What the phone sends: `id` lets the server ignore a resend. */
 export type PendingEvent = { id: string; type: EventType; at: string; seconds: number; offline?: boolean; detail?: string; /** question number (1-based) */ q?: number };
 
-export const BUILT_IN: IntegritySettings = { block_copy: false, watermark: false, fullscreen: false, hide_on_leave: false, leave_limit: 3, on_limit: 'warn' };
+export const BUILT_IN: IntegritySettings = { block_copy: false, watermark: false, fullscreen: false, hide_on_leave: false, leave_limit: 3, on_limit: 'warn', delivery: 'all_at_once', instant_feedback: false };
+const ALL_MODES: Delivery[] = ['all_at_once', 'one_at_a_time'];
 /** A leave shorter than this (pulling down the notification bar, an accidental swipe) is shown but never counts. */
 export const SHORT_LEAVE_SECONDS = 3;
 
@@ -27,7 +34,12 @@ export function useIntegrityDefaults(): IntegritySettings {
 }
 /** The settings in force: built-in values, then the admin's defaults, then the assessment's own choices. */
 export function effectiveIntegrity(defaults: IntegritySettings, own: Partial<IntegritySettings> | null | undefined): IntegritySettings {
-  return { ...defaults, ...(own ?? {}) };
+  const { allowed_delivery: allowed = ALL_MODES, ...d } = defaults;
+  const v: IntegritySettings = { ...d, ...(own ?? {}) };
+  delete v.allowed_delivery;
+  // A mode the admin no longer allows falls back to the platform default (as on the server).
+  if (!allowed.includes(v.delivery)) v.delivery = allowed.includes(d.delivery) ? d.delivery : allowed[0];
+  return v;
 }
 
 export const isIOS = () => typeof navigator !== 'undefined' && (/iP(hone|od|ad)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
@@ -55,6 +67,7 @@ export function StudentNotice({ s }: { s: IntegritySettings }) {
       {s.on_limit === 'submit'
         ? <>If you leave the quiz more than {s.leave_limit} time{s.leave_limit === 1 ? '' : 's'}, it is submitted automatically. Very short interruptions and lost connections don’t count.</>
         : 'Flags are never an automatic penalty.'}
+      {s.delivery === 'one_at_a_time' && <> <b>Questions come one at a time and you can’t go back</b> to a question once you have submitted its answer.</>}
     </Alert>
   );
 }
@@ -62,10 +75,14 @@ export function StudentNotice({ s }: { s: IntegritySettings }) {
 // ---------------------------------------------------------------------------
 // Teacher: settings on the assessment.
 
-export function IntegrityFields({ value, onChange, questionCount, preview }: {
+export function IntegrityFields({ value, onChange, questionCount, preview, allowed, admin }: {
   value: IntegritySettings; onChange: (v: IntegritySettings) => void; questionCount?: number; preview?: boolean;
+  /** Teacher: the modes the admin allows. */ allowed?: Delivery[];
+  /** Platform defaults: choose the allowed modes as well. */ admin?: boolean;
 }) {
   const set = <K extends keyof IntegritySettings>(k: K, v: IntegritySettings[K]) => onChange({ ...value, [k]: v });
+  const adminAllowed = value.allowed_delivery ?? ALL_MODES;
+  const modes = admin ? ALL_MODES : (allowed ?? ALL_MODES);
   return (
     <div className="space-y-4" data-testid="integrity-settings">
       {preview && <Alert tone="warning" title="Preview — quiz integrity is switched off">Only platform admins see this until “Quiz integrity” is switched on in Usage limits & switches → New features. Nothing is applied to students yet.</Alert>}
@@ -77,6 +94,33 @@ export function IntegrityFields({ value, onChange, questionCount, preview }: {
         </Field>
       )}
       {questionCount != null && value.pool_size != null && value.pool_size >= questionCount && <p className="-mt-2 text-xs text-sun-700">The pool is not smaller than the number of questions, so every student gets all of them.</p>}
+      <fieldset className="space-y-2" data-testid="delivery-settings">
+        <legend className="mb-1 text-sm font-semibold text-ink-800">{admin ? 'Delivery' : 'How questions are shown'}</legend>
+        {admin && <p className="text-xs text-ink-500">Tick the modes teachers may choose, and pick the default.</p>}
+        {modes.map((m) => (
+          <div key={m} className="flex items-start gap-3 text-sm">
+            {admin && <input type="checkbox" aria-label={`Allow ${DELIVERY_LABEL[m]}`} className="mt-0.5 h-4 w-4 accent-brand-600" checked={adminAllowed.includes(m)}
+              onChange={(e) => {
+                const next = e.target.checked ? ALL_MODES.filter((x) => x === m || adminAllowed.includes(x)) : adminAllowed.filter((x) => x !== m);
+                if (!next.length) return;
+                onChange({ ...value, allowed_delivery: next, delivery: next.includes(value.delivery) ? value.delivery : next[0] });
+              }} />}
+            <label className="flex items-start gap-3">
+              <input type="radio" name="delivery" className="mt-0.5 h-4 w-4 accent-brand-600" checked={value.delivery === m} disabled={admin && !adminAllowed.includes(m)} onChange={() => set('delivery', m)} />
+              <span><b>{DELIVERY_LABEL[m]}</b>{admin && value.delivery === m && ' (default)'} — {m === 'all_at_once'
+                ? 'students move freely between questions and hand in at the end.'
+                : 'each answer is submitted and locked before the next question appears; no going back. Later questions stay on the server until then.'}</span>
+            </label>
+          </div>
+        ))}
+        {!admin && modes.length === 1 && <p className="text-xs text-ink-500">Your platform admin allows only this mode.</p>}
+        {(admin || value.delivery === 'one_at_a_time') && (
+          <div className="pl-7">
+            <Checkbox label="Show right/wrong after each question" description="Shows the explanation too. The correct answer is shown only if “Show correct answers” is ticked above."
+              checked={value.instant_feedback} onChange={(e) => set('instant_feedback', e.target.checked)} />
+          </div>
+        )}
+      </fieldset>
       <Checkbox label="Block copy, paste, text selection, right-click and printing" checked={value.block_copy} onChange={(e) => set('block_copy', e.target.checked)} />
       <Checkbox label="Watermark: the student’s name and the time, faint across the questions" description="A shared screenshot shows who took it." checked={value.watermark} onChange={(e) => set('watermark', e.target.checked)} />
       <Checkbox label="Ask for full screen (Android and computers)" description="iPhones don’t allow it. Leaving full screen counts as leaving the quiz." checked={value.fullscreen} onChange={(e) => set('fullscreen', e.target.checked)} />

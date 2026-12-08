@@ -231,14 +231,14 @@ isOneToOne: false
                   ]
                 },"assessment_attempts": {
                   Row: {
-                    "assessment_id": string,"attempt_no": number,"auto_reason": string | null,"auto_submitted": boolean,"closed_by": string | null,"deadline_at": string | null,"id": string,"integrity": Json | null,"not_counted": boolean,"not_counted_result": Json | null,"question_order": (string)[],"started_at": string,"status": string,"submitted_at": string | null,"user_id": string
+                    "assessment_id": string,"attempt_no": number,"auto_reason": string | null,"auto_submitted": boolean,"closed_by": string | null,"current_q": number,"deadline_at": string | null,"id": string,"integrity": Json | null,"last_answer_at": string | null,"not_counted": boolean,"not_counted_result": Json | null,"offline_credit_seconds": number,"question_order": (string)[],"started_at": string,"status": string,"submitted_at": string | null,"user_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "assessment_id": string,"attempt_no": number,"auto_reason"?: string | null,"auto_submitted"?: boolean,"closed_by"?: string | null,"deadline_at"?: string | null,"id"?: string,"integrity"?: Json | null,"not_counted"?: boolean,"not_counted_result"?: Json | null,"question_order"?: (string)[],"started_at"?: string,"status"?: string,"submitted_at"?: string | null,"user_id": string
+                    "assessment_id": string,"attempt_no": number,"auto_reason"?: string | null,"auto_submitted"?: boolean,"closed_by"?: string | null,"current_q"?: number,"deadline_at"?: string | null,"id"?: string,"integrity"?: Json | null,"last_answer_at"?: string | null,"not_counted"?: boolean,"not_counted_result"?: Json | null,"offline_credit_seconds"?: number,"question_order"?: (string)[],"started_at"?: string,"status"?: string,"submitted_at"?: string | null,"user_id": string
                   }
                   Update: {
-                    "assessment_id"?: string,"attempt_no"?: number,"auto_reason"?: string | null,"auto_submitted"?: boolean,"closed_by"?: string | null,"deadline_at"?: string | null,"id"?: string,"integrity"?: Json | null,"not_counted"?: boolean,"not_counted_result"?: Json | null,"question_order"?: (string)[],"started_at"?: string,"status"?: string,"submitted_at"?: string | null,"user_id"?: string
+                    "assessment_id"?: string,"attempt_no"?: number,"auto_reason"?: string | null,"auto_submitted"?: boolean,"closed_by"?: string | null,"current_q"?: number,"deadline_at"?: string | null,"id"?: string,"integrity"?: Json | null,"last_answer_at"?: string | null,"not_counted"?: boolean,"not_counted_result"?: Json | null,"offline_credit_seconds"?: number,"question_order"?: (string)[],"started_at"?: string,"status"?: string,"submitted_at"?: string | null,"user_id"?: string
                   }
                   Relationships: [
                     {
@@ -2250,6 +2250,9 @@ isOneToOne: false
                            },
 "ai_lesson_context":
 { Args: { "p_lesson": string }; Returns: Json
+                           },
+"answer_current":
+{ Args: { "p_attempt": string,"p_events"?: Json,"p_offline_seconds"?: number,"p_question": string,"p_response": Json }; Returns: Json
                            },
 "apply_penalty":
 { Args: { "p_attempt": string,"p_events": (number)[],"p_kind": string,"p_marks"?: number,"p_reason": string }; Returns: string

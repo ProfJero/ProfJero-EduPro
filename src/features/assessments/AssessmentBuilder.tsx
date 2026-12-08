@@ -117,7 +117,7 @@ export function AssessmentBuilder() {
               <section className="space-y-4 border-t border-ink-100 pt-5">
                 <div className="flex flex-wrap items-center gap-2"><h2 className="text-lg font-extrabold">Integrity</h2><span className="flex-1" />
                   <button type="button" className="text-sm font-semibold text-brand-700" onClick={() => f('integrity', form.integrity?.pool_size ? { pool_size: form.integrity.pool_size } : {})}>Use the platform defaults</button></div>
-                <IntegrityFields preview={integ.preview} questionCount={qs.length} value={effectiveIntegrity(integDefaults, form.integrity)}
+                <IntegrityFields preview={integ.preview} questionCount={qs.length} allowed={integDefaults.allowed_delivery} value={effectiveIntegrity(integDefaults, form.integrity)}
                   onChange={(v) => f('integrity', v)} />
               </section>
             ) : <Alert tone="info">ProfJero Edu does not provide exam proctoring. Timers and attempt limits are enforced by the server.</Alert>}

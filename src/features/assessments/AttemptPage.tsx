@@ -15,7 +15,15 @@ export type AttemptQuestion = {
   id: string; type: string; prompt: string; marks: number; options: { id: string; label: string }[];
   data: { left?: { id: string; text: string }[]; right?: { id: string; text: string }[]; items?: { id: string; text: string }[] };
   response: Record<string, unknown>; awarded_marks?: number | null; is_correct?: boolean | null; needs_manual?: boolean; feedback?: string | null; explanation?: string | null; answer_key?: Record<string, unknown> | null;
+  /** 1.8b: answered and locked (one question at a time). */ locked?: boolean;
 };
+/** 1.8b: one question at a time — where the student is, and whether right/wrong is shown after each answer. */
+export type Delivery = { mode: 'one_at_a_time'; feedback: boolean; current: number; total: number; credit_seconds: number };
+type InstantFeedback = { is_correct: boolean | null; needs_manual: boolean; explanation: string | null; answer_key?: Record<string, unknown> | null };
+type AnswerResult = { closed: boolean; submitted?: boolean; message?: string | null; current: number; total: number; question: AttemptQuestion | null;
+  feedback: InstantFeedback | null; deadline_at: string | null; credit_seconds: number; added_seconds: number; leaves: number | null };
+/** An answer the student submitted that hasn't reached the server yet (kept on the phone). */
+type QueuedAnswer = { qid: string; response: Record<string, unknown>; since: number | null };
 export type AttemptPayload = {
   attempt: { id: string; status: string; attempt_no: number; started_at: string; deadline_at: string | null; submitted_at: string | null; auto_submitted: boolean; user_id: string; learner_name: string; not_counted?: boolean; void?: boolean; auto_reason?: 'leave_limit' | null };
   assessment: { id: string; title: string; instructions: string; kind: string; pass_mark_pct: number; max_attempts: number; closes_at: string | null; results_visibility: string; course_id: string | null; class_id: string | null };
@@ -27,6 +35,8 @@ export type AttemptPayload = {
   integrity?: AttemptIntegrity;
   /** 1.8a: the timeline, for the class's teachers and admins only. */
   events?: AttemptEvent[];
+  /** 1.8b: present only while a one-question-at-a-time attempt is in progress. */
+  delivery?: Delivery;
 };
 type SaveResult = { saved_at: string; leaves: number; flags: number; closed: boolean; submitted: boolean; message: string | null };
 
@@ -51,9 +61,14 @@ export function AttemptPage() {
 function TakeAttempt({ payload }: { payload: AttemptPayload }) {
   const qc = useQueryClient();
   const toast = useToast();
-  const { attempt, assessment, questions } = payload;
-  const [answers, setAnswers] = useState<Record<string, Record<string, unknown>>>(() => Object.fromEntries(questions.map((q) => [q.id, q.response ?? {}])));
-  const [i, setI] = useState(0);
+  const { attempt, assessment } = payload;
+  // 1.8b: one at a time — the server sends the answered questions and the current one; the next arrives with each answer.
+  const one = payload.delivery ?? null;
+  const [questions, setQuestions] = useState(payload.questions);
+  const questionsRef = useRef(questions); questionsRef.current = questions;
+  const [answers, setAnswers] = useState<Record<string, Record<string, unknown>>>(() => Object.fromEntries(payload.questions.map((q) => [q.id, q.response ?? {}])));
+  const [i, setI] = useState(one ? one.current : 0);
+  const total = one ? one.total : questions.length;
   const iRef = useRef(0); iRef.current = i;
   const [flags, setFlags] = useState<Set<string>>(new Set());
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
@@ -61,7 +76,9 @@ function TakeAttempt({ payload }: { payload: AttemptPayload }) {
   const [submitting, setSubmitting] = useState(false);
   const pending = useRef<Record<string, Record<string, unknown>>>({});
   const skew = useMemo(() => new Date(payload.server_now).getTime() - Date.now(), [payload.server_now]);
-  const deadline = attempt.deadline_at ? new Date(attempt.deadline_at).getTime() : null;
+  // The deadline can move: time spent waiting offline for the next question is added back by the server.
+  const [deadlineIso, setDeadlineIso] = useState(attempt.deadline_at);
+  const deadline = deadlineIso ? new Date(deadlineIso).getTime() : null;
   const [left, setLeft] = useState<number | null>(deadline ? deadline - (Date.now() + skew) : null);
 
   // Phase 0.4: answers are kept on the phone and sent in batches — every 5 changed answers,
@@ -80,7 +97,14 @@ function TakeAttempt({ payload }: { payload: AttemptPayload }) {
   const [warn, setWarn] = useState(false);
   const persist = () => { try { localStorage.setItem(storeKey, JSON.stringify(pending.current)); } catch { /* storage full or blocked */ } };
   const persistEvents = () => { try { localStorage.setItem(eventsKey, JSON.stringify(events.current)); } catch { /* ignore */ } };
-  const forget = () => { for (const k of [storeKey, eventsKey, `pje:left:${attempt.id}`, `pje:seen:${attempt.id}`]) { try { localStorage.removeItem(k); } catch { /* ignore */ } } };
+  const answerKey = `pje:attempt-answer:${attempt.id}`;
+  const queued = useRef<QueuedAnswer | null>(null);
+  const answering = useRef<Promise<void> | null>(null);
+  const [sendState, setSendState] = useState<'idle' | 'sending' | 'waiting'>('idle');
+  const [feedback, setFeedback] = useState<{ q: AttemptQuestion; response: Record<string, unknown>; fb: InstantFeedback; last: boolean } | null>(null);
+  const [blankAsk, setBlankAsk] = useState(false);
+  const persistQueued = () => { try { if (queued.current) localStorage.setItem(answerKey, JSON.stringify(queued.current)); else localStorage.removeItem(answerKey); } catch { /* ignore */ } };
+  const forget = () => { for (const k of [storeKey, eventsKey, answerKey, `pje:left:${attempt.id}`, `pje:seen:${attempt.id}`]) { try { localStorage.removeItem(k); } catch { /* ignore */ } } };
   const record = (e: Omit<PendingEvent, 'id'>) => {
     if (!integ) return;
     events.current = [...events.current, { id: newId(), q: iRef.current + 1, ...e }].slice(-200);
@@ -139,6 +163,73 @@ function TakeAttempt({ payload }: { payload: AttemptPayload }) {
     if (Object.keys(pending.current).length >= 5) void flushAll();
   };
 
+  // 1.8b: send the submitted answer; the reply locks it and brings the next question. If there is no connection,
+  // the answer stays on the phone and goes when the connection returns (online event, the safety timer or "Try again").
+  // The time spent waiting is sent along and added back to the timer by the server (max 10 minutes per attempt).
+  const sendAnswer = useCallback(async (): Promise<void> => {
+    if (answering.current) return answering.current;
+    const qa = queued.current;
+    if (!qa) return;
+    answering.current = (async () => {
+      setSendState('sending');
+      const evs = events.current.slice(0, 50);
+      const waited = qa.since != null ? Math.round((Date.now() - qa.since) / 1000) : 0;
+      const { data, error } = await supabase.rpc('answer_current', { p_attempt: attempt.id, p_question: qa.qid, p_response: qa.response as never, p_events: evs as never, p_offline_seconds: waited });
+      if (error) {
+        if (!error.code) { // no reply: a network problem
+          if (qa.since == null) { qa.since = Date.now(); persistQueued(); }
+          if (offlineSince.current == null) offlineSince.current = Date.now();
+          setSendState('waiting');
+          return;
+        }
+        queued.current = null; persistQueued(); setSendState('idle');
+        toast.error('Answer not accepted', errorMessage(error));
+        void qc.invalidateQueries({ queryKey: ['attempt', attempt.id] });
+        return;
+      }
+      const sent = new Set(evs.map((e) => e.id));
+      events.current = events.current.filter((e) => !sent.has(e.id));
+      persistEvents();
+      queued.current = null; persistQueued();
+      delete pending.current[qa.qid]; persist();
+      if (navigator.onLine) endOffline();
+      const r = data as unknown as AnswerResult;
+      setSendState('idle');
+      if (r.closed) {
+        toast.info(r.submitted ? 'Quiz submitted' : 'Attempt submitted', r.message ?? undefined);
+        forget();
+        void qc.invalidateQueries({ queryKey: ['attempt', attempt.id] });
+        void qc.invalidateQueries({ queryKey: ['my-assessments'] });
+        return;
+      }
+      if (r.leaves != null) setLeaves(r.leaves);
+      setDeadlineIso(r.deadline_at);
+      if (r.added_seconds > 0) toast.info('Time added back', `${fmtLeft(r.added_seconds * 1000)} was added to your timer for the time you waited offline.`);
+      const answered = questionsRef.current.find((q) => q.id === qa.qid);
+      setQuestions((l) => [...l.slice(0, r.current), ...(r.question ? [r.question] : [])]);
+      if (r.question) setAnswers((a) => ({ ...a, [r.question!.id]: a[r.question!.id] ?? r.question!.response ?? {} }));
+      setI(r.current);
+      if (r.feedback && answered) setFeedback({ q: answered, response: qa.response, fb: r.feedback, last: !r.question });
+    })();
+    await answering.current;
+    answering.current = null;
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [attempt.id, qc, toast]);
+  const sendAnswerRef = useRef(sendAnswer); sendAnswerRef.current = sendAnswer;
+
+  const submitAnswer = (blankOk = false) => {
+    const q = questions[i];
+    if (!q || queued.current) return;
+    let response = answers[q.id] ?? {};
+    // An ordering question shows a starting order; submitting it untouched submits that order.
+    if (q.type === 'ordering' && !isAnswered(q, response) && q.data.items?.length) response = { order: q.data.items.map((x) => x.id) };
+    if (!blankOk && !isAnswered(q, response)) { setBlankAsk(true); return; }
+    setBlankAsk(false);
+    queued.current = { qid: q.id, response, since: typeof navigator !== 'undefined' && !navigator.onLine ? Date.now() : null };
+    persistQueued();
+    void sendAnswer();
+  };
+
   const rec = useIntegrityRecorder({
     attemptId: attempt.id, s: integ, record, question: () => iRef.current + 1,
     onReturn: (counts) => {
@@ -151,7 +242,7 @@ function TakeAttempt({ payload }: { payload: AttemptPayload }) {
   useEffect(() => {
     try {
       const saved = JSON.parse(localStorage.getItem(storeKey) ?? '{}') as Record<string, Record<string, unknown>>;
-      const ids = new Set(questions.map((qq) => qq.id));
+      const ids = new Set(one ? [questions[i]?.id].filter(Boolean) : questions.map((qq) => qq.id));
       const keep = Object.fromEntries(Object.entries(saved).filter(([k]) => ids.has(k)));
       if (Object.keys(keep).length) {
         pending.current = { ...keep, ...pending.current };
@@ -159,6 +250,17 @@ function TakeAttempt({ payload }: { payload: AttemptPayload }) {
       }
     } catch { /* ignore */ }
     if (Object.keys(pending.current).length || events.current.length) void flushAll();
+    // 1.8b: an answer submitted but not yet sent (the phone lost signal or the page closed): send it now.
+    if (one) {
+      try {
+        const qa = JSON.parse(localStorage.getItem(answerKey) ?? 'null') as QueuedAnswer | null;
+        if (qa && qa.qid === questions[i]?.id) {
+          queued.current = { ...qa, since: qa.since ?? Date.now() };
+          setAnswers((a) => ({ ...a, [qa.qid]: qa.response }));
+          void sendAnswerRef.current();
+        } else localStorage.removeItem(answerKey);
+      } catch { /* ignore */ }
+    }
     void supabase.auth.getSession().then(({ data }) => { token.current = data.session?.access_token ?? null; });
     const { data: sub } = supabase.auth.onAuthStateChange((_e, sess) => { token.current = sess?.access_token ?? null; });
     // Send when the learner switches app or locks the phone; keepalive survives the page closing.
@@ -179,9 +281,12 @@ function TakeAttempt({ payload }: { payload: AttemptPayload }) {
     };
     // Back online: send what was kept on the phone straight away.
     // The connection-lost note is recorded here too, so it is kept even when no answers were waiting to be sent.
-    const onOnline = () => { setOnline(true); endOffline(); void flushAll(); };
+    const onOnline = () => { setOnline(true); void sendAnswerRef.current(); endOffline(); void flushAll(); };
     const onOffline = () => { setOnline(false); if (offlineSince.current == null) offlineSince.current = Date.now(); };
-    const safety = setInterval(() => { if (Object.keys(pending.current).length || events.current.length) void flushAll(); }, 60_000);
+    const safety = setInterval(() => {
+      if (queued.current) void sendAnswerRef.current();
+      if (Object.keys(pending.current).length || events.current.length) void flushAll();
+    }, 60_000);
     document.addEventListener('visibilitychange', onHide);
     window.addEventListener('pagehide', onPageHide);
     window.addEventListener('online', onOnline);
@@ -196,6 +301,9 @@ function TakeAttempt({ payload }: { payload: AttemptPayload }) {
 
   const submit = useCallback(async (auto = false) => {
     setSubmitting(true);
+    // 1.8b: an answer waiting on the phone goes first; whatever is typed on the current question is saved as a draft
+    // below, so when time runs out it is submitted with the attempt.
+    if (queued.current) await sendAnswerRef.current();
     await flushAll();
     // Never submit over answers that haven't reached the server.
     if (Object.keys(pending.current).length) {
@@ -237,7 +345,7 @@ function TakeAttempt({ payload }: { payload: AttemptPayload }) {
 
   useEffect(() => {
     const warnUnload = (e: BeforeUnloadEvent) => {
-      if (Object.keys(pending.current).length && !navigator.onLine) e.preventDefault();
+      if ((Object.keys(pending.current).length || queued.current) && !navigator.onLine) e.preventDefault();
     };
     window.addEventListener('beforeunload', warnUnload);
     return () => window.removeEventListener('beforeunload', warnUnload);
@@ -250,7 +358,7 @@ function TakeAttempt({ payload }: { payload: AttemptPayload }) {
     <div className="mx-auto max-w-5xl">
       <div className="sticky top-16 z-10 -mx-4 mb-6 border-b border-ink-200 bg-surface/95 px-4 py-3 backdrop-blur sm:mx-0 sm:rounded-2xl sm:border">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="min-w-0"><p className="truncate font-bold text-ink-900">{assessment.title}</p><p className="text-xs text-ink-500">Attempt {attempt.attempt_no} · Question {i + 1} of {questions.length}</p></div>
+          <div className="min-w-0"><p className="truncate font-bold text-ink-900">{assessment.title}</p><p className="text-xs text-ink-500">Attempt {attempt.attempt_no} · {feedback ? `Question ${i} of ${total} · your result` : i < total ? `Question ${i + 1} of ${total}` : `All ${total} answered`}</p></div>
           <div className="flex items-center gap-3">
             <span className="text-xs font-medium text-ink-500" aria-live="polite">{saveState === 'saving' ? <><Loader2 className="mr-1 inline h-3 w-3 animate-spin" />Saving</> : saveState === 'saved' ? <><Save className="mr-1 inline h-3 w-3" />Saved</> : saveState === 'error' ? <span className="text-red-600">Not saved — retrying</span> : null}</span>
             {left != null && <span role="timer" aria-label="Time remaining" className={cn('inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-mono text-sm font-bold', left < 60_000 ? 'bg-red-50 text-red-700' : left < 300_000 ? 'bg-sun-50 text-sun-700' : 'bg-ink-100 text-ink-800')}><Clock className="h-4 w-4" />{fmtLeft(left)}</span>}
@@ -259,13 +367,60 @@ function TakeAttempt({ payload }: { payload: AttemptPayload }) {
         </div>
       </div>
 
-      {(!online || saveState === 'error') && (
+      {(!online || saveState === 'error') && sendState !== 'waiting' && (
         <Alert tone="warning" className="mb-4" title={online ? 'Saving is not working right now' : 'You are offline'}>
           <span data-testid="offline-note">Your answers are kept on this phone and sent automatically when the connection returns. Keep this page open if you can; if it closes, open the quiz again on this phone.</span>
         </Alert>
       )}
       {rec.showFullscreenPrompt && <div className="mb-4"><FullscreenPrompt onEnter={rec.enterFullscreen} /></div>}
 
+      {one ? (
+        <Card className={cn('relative mx-auto max-w-3xl overflow-hidden', integ?.block_copy && 'pje-protect')} data-testid="one-at-a-time">
+          {integ?.watermark && <Watermark name={attempt.learner_name} />}
+          {rec.away ? <HiddenQuestions /> : <CardBody className="space-y-5">
+            <div aria-hidden className="h-1.5 overflow-hidden rounded-full bg-ink-100"><div className="h-full rounded-full bg-brand-600 transition-all" style={{ width: `${Math.round((i / Math.max(total, 1)) * 100)}%` }} /></div>
+            {feedback ? (
+              <div className="space-y-4" data-testid="instant-feedback">
+                <div className="flex flex-wrap items-center gap-2">
+                  {feedback.fb.needs_manual ? <Badge tone="brand">Your teacher will mark this one</Badge>
+                    : feedback.fb.is_correct ? <Badge tone="green" icon={<CheckCircle2 className="h-3 w-3" />}>Correct</Badge>
+                    : <Badge tone="red" icon={<XCircle className="h-3 w-3" />}>Not quite</Badge>}
+                </div>
+                <p className="whitespace-pre-wrap font-semibold text-ink-900">{feedback.q.prompt}</p>
+                <QuestionInput q={feedback.q} value={feedback.response} onChange={() => undefined} readOnly />
+                {feedback.fb.answer_key && <CorrectAnswer q={{ ...feedback.q, answer_key: feedback.fb.answer_key }} />}
+                {feedback.fb.explanation && <p className="rounded-xl bg-ink-50 p-3 text-sm text-ink-700"><strong>Explanation: </strong>{feedback.fb.explanation}</p>}
+                <div className="flex justify-end border-t border-ink-100 pt-4">
+                  <Button onClick={() => setFeedback(null)}>{feedback.last ? 'Finish' : 'Next question'}<ChevronRight className="h-4 w-4" /></Button>
+                </div>
+              </div>
+            ) : i < total && questions[i] ? (() => { const cq = questions[i]; return (
+              <>
+                <p className="text-xs font-bold uppercase tracking-wider text-brand-600" data-testid="question-of">Question {i + 1} of {total} · {Number(cq.marks)} mark{Number(cq.marks) === 1 ? '' : 's'}</p>
+                <h2 id={`q-${cq.id}`} className="whitespace-pre-wrap text-lg font-semibold text-ink-900">{cq.prompt}</h2>
+                <QuestionInput q={cq} value={answers[cq.id] ?? {}} readOnly={sendState !== 'idle'} onChange={(v) => setAnswer(cq.id, v)} />
+                {sendState === 'waiting' && (
+                  <Alert tone="warning" title="Saved on this phone — sending when you’re back online">
+                    <span data-testid="answer-waiting">Keep this page open. The next question appears as soon as your answer reaches the server, and the time you wait is added back to your timer (up to 10 minutes).</span>
+                    <div className="mt-2"><Button size="sm" variant="outline" onClick={() => void sendAnswer()}>Try again now</Button></div>
+                  </Alert>
+                )}
+                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-ink-100 pt-4">
+                  <p className="text-xs text-ink-500">You can’t come back to a question after submitting its answer.</p>
+                  <Button onClick={() => submitAnswer()} loading={sendState === 'sending'} disabled={sendState !== 'idle'} data-testid="submit-answer">Submit answer</Button>
+                </div>
+              </>
+            ); })() : (
+              <div className="space-y-4 py-4 text-center" data-testid="hand-in">
+                <CheckCircle2 className="mx-auto h-10 w-10 text-growth-600" />
+                <p className="text-lg font-bold text-ink-900">You’ve answered all {total} questions.</p>
+                <p className="text-sm text-ink-600">Hand in your quiz to finish.</p>
+                <Button variant="success" onClick={() => setConfirm(true)}>Hand in</Button>
+              </div>
+            )}
+          </CardBody>}
+        </Card>
+      ) : (
       <div className="grid gap-6 lg:grid-cols-[1fr_14rem]">
         <Card className={cn('relative overflow-hidden', integ?.block_copy && 'pje-protect')}>
           {integ?.watermark && <Watermark name={attempt.learner_name} />}
@@ -295,10 +450,15 @@ function TakeAttempt({ payload }: { payload: AttemptPayload }) {
           <p className="mt-3 text-xs text-ink-500">{questions.length - unanswered} of {questions.length} answered</p>
         </nav>
       </div>
+      )}
 
       {integ && <LeaveWarning open={warn} leaves={leaves} s={integ} onBack={() => setWarn(false)} />}
       <ConfirmDialog open={confirm} onOpenChange={setConfirm} title="Submit your answers?" confirmLabel="Submit now" loading={submitting} onConfirm={() => void submit()}
-        description={unanswered ? `You have ${unanswered} unanswered question${unanswered === 1 ? '' : 's'}. You cannot change answers after submitting.` : 'You cannot change your answers after submitting.'} />
+        description={one
+          ? (total - i > 0 ? `${total - i} question${total - i === 1 ? '' : 's'} not answered yet will be left blank. You cannot change answers after submitting.` : 'You cannot change your answers after submitting.')
+          : unanswered ? `You have ${unanswered} unanswered question${unanswered === 1 ? '' : 's'}. You cannot change answers after submitting.` : 'You cannot change your answers after submitting.'} />
+      <ConfirmDialog open={blankAsk} onOpenChange={setBlankAsk} title="Leave this question blank?" description="You can’t come back to it." confirmLabel="Leave it blank"
+        onConfirm={() => submitAnswer(true)} />
     </div>
   );
 }

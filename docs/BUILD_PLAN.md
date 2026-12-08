@@ -189,6 +189,13 @@ This task makes cheating harder, tells teachers when something suspicious happen
 - Free-tier cost: about 2 to 10 small event rows per attempt; the live monitor costs one request per 20 seconds only while a teacher watches.
 - Built in three steps behind one switch, `features.quiz_integrity`: **1.8a** integrity settings, question pools (drawn from the assessment's own questions), the event log and timeline; **1.8b** one question at a time; **1.8c** live monitor (teachers only, only while the tab is visible, its own switch, at least 20 seconds between requests) and alerts.
 
+**1.8b as built (behind `features.quiz_integrity`; migration `20261208001500_one_at_a_time.sql`):**
+- The delivery is part of the assessment's integrity settings (`integrity.delivery`: `all_at_once` default or `one_at_a_time`; `integrity.instant_feedback`), so it is copied into the attempt at start and copied by Duplicate. No separate `delivery_mode` column. The admin's `integrity.defaults` holds the allowed modes (`allowed_delivery`) and the default; a mode no longer allowed falls back to the default when an attempt starts.
+- `answer_current(attempt, question, response, events, offline_seconds)`: one request per answered question. It accepts only the current question, marks it, locks it and returns the next question (plus right/wrong when the teacher allows it: explanation always, the correct answer only with "Show correct answers"). A resend of the last answer returns the same reply and changes nothing. `save_answer` refuses other questions; batched drafts for other questions are ignored.
+- `get_attempt` gives the student only the questions answered so far and the current one. Teachers see the whole paper.
+- Owner's additions (8 Dec): waiting offline for the next question is added back to the timer (max 10 minutes per attempt, never more than the time since the last answer) and shown on the teacher's timeline as a network issue ("Waiting for the next question · N added to the timer"), never a flag. An empty answer asks "Leave this question blank? You can't come back to it." When time runs out, the typed answer on the current question (kept as a draft) is submitted.
+- Switch off: every attempt is all at once, as before.
+
 ### 1.8d Flag details and teacher-applied penalties
 Behind the same switch, `features.quiz_integrity`. Built after the 1.8a release and before 1.9.
 
