@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { ClipboardCheck, Plus } from 'lucide-react';
+import { ClipboardCheck, Copy, Plus } from 'lucide-react';
 import { Badge, Button, DataTable, Dialog, EmptyState, Field, Input, LoadingBlock, PageHeader, Select, StatusBadge, useToast } from '@/components/ui';
 import { supabase, unwrap } from '@/lib/supabase';
 import { pageOf, usePagedQuery } from '@/lib/paging';
@@ -9,6 +9,8 @@ import { fmtDateTime } from '@/lib/dates';
 import { useAuth } from '@/features/authentication/AuthProvider';
 import { useManagedCourses, useTeachingClasses } from '@/features/teachers/queries';
 import { ASSESSMENT_SELECT, type AssessmentRow } from './queries';
+import { useFeature } from '@/lib/features';
+import { DuplicateAssessmentDialog } from './DuplicateAssessment';
 
 /** Course/class picker values encoded as "course:<id>" or "class:<id>". */
 export function useTeachingTargets() {
@@ -30,6 +32,8 @@ export function TeacherAssessments() {
   const [title, setTitle] = useState('');
   const [target, setTarget] = useState('');
   const [kind, setKind] = useState('quiz');
+  const tools = useFeature('teacher_tools');
+  const [copying, setCopying] = useState<AssessmentRow | null>(null);
   const { rows, isLoading, pager } = usePagedQuery({
     queryKey: ['teacher-assessments', targets.courseIds.join(), targets.classIds.join()],
     enabled: !targets.loading,
@@ -54,8 +58,10 @@ export function TeacherAssessments() {
           { key: 'cl', header: 'Closes', cell: (r) => (r.closes_at ? fmtDateTime(r.closes_at) : '—') },
           { key: 'p', header: 'To mark', cell: (r) => (pendingBy(r.id) ? <Badge tone="amber">{pendingBy(r.id)}</Badge> : '—') },
           { key: 's', header: 'Status', cell: (r) => <StatusBadge status={r.status} /> },
+          ...(tools.visible ? [{ key: 'dup', header: <span className="sr-only">Duplicate</span>, cell: (r: AssessmentRow) => <Button size="sm" variant="ghost" leftIcon={<Copy className="h-4 w-4" />} aria-label={`Duplicate ${r.title}`} onClick={() => setCopying(r)}>Duplicate</Button> }] : []),
         ]} />
       )}
+      {tools.visible && <DuplicateAssessmentDialog source={copying} onClose={() => setCopying(null)} />}
       <Dialog open={open} onOpenChange={setOpen} title="New assessment" footer={<><Button variant="outline" onClick={() => setOpen(false)}>Cancel</Button><Button disabled={title.trim().length < 2} onClick={async () => {
         const [scope, id] = (target || targets.options[0]?.v || '').split(':');
         const { data: row, error } = await supabase.from('assessments').insert({ title: title.trim(), kind, created_by: user!.id, course_id: scope === 'course' ? id : null, class_id: scope === 'class' ? id : null }).select('id').single();

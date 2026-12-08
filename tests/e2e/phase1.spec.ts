@@ -647,3 +647,64 @@ test('Marking assignments: "To mark" filter, then Save & next to mark opens the 
   expect(Number((await db.query(`select g.score from public.submission_grades g join public.assignment_submissions s on s.id = g.submission_id where s.assignment_id = $1 and s.user_id = $2`, [TASK, EFUA])).rows[0].score)).toBe(7);
   await db.end();
 });
+
+test('1.6 Teacher tools: import an Excel (Windows, semicolon) CSV with a mistake, fix it, import; duplicate a quiz to two classes', async ({ browser }) => {
+  const BANK = '00000000-0000-4000-e161-000000000001'; const QUIZ = '00000000-0000-4000-e161-000000000002'; const CLASS2 = '00000000-0000-4000-e161-000000000003';
+  const Q = '00000000-0000-4000-e161-000000000011';
+  const pg = (await import('pg')).default;
+  const db = new pg.Client({ connectionString: process.env.DB_URL ?? 'postgresql://postgres:postgres@127.0.0.1:54322/postgres' });
+  await db.connect();
+  await db.query(`
+    set session_replication_role = replica; -- fixture rows only
+    update public.platform_settings set value = 'true'::jsonb where key = 'features.teacher_tools';
+    insert into public.question_banks (id, title, owner_id) values ('${BANK}', 'Import bank (E2E)', '00000000-0000-4000-a000-000000000006');
+    insert into public.questions (id, bank_id, type, prompt) values ('${Q}', '${BANK}', 'essay', 'Existing question');
+    insert into public.school_classes (id, school_id, academic_year_id, name, stream, level) values ('${CLASS2}', '00000000-0000-4000-b000-000000000001', '00000000-0000-4000-c000-000000000001', 'SHS 2 Arts', 'B', 'SHS 2');
+    insert into public.class_teachers (class_id, user_id, is_class_teacher, subject) values ('${CLASS2}', '00000000-0000-4000-a000-000000000006', true, 'Computing');
+    insert into public.assessments (id, title, class_id, status, closes_at, created_by) values ('${QUIZ}', 'Hardware quiz (E2E)', '00000000-0000-4000-c000-000000000010', 'published', now() + interval '2 days', '00000000-0000-4000-a000-000000000006');
+    insert into public.assessment_questions (assessment_id, question_id, position) values ('${QUIZ}', '${Q}', 0);
+    set session_replication_role = origin;`);
+  // What Excel on Windows writes for "CSV (Comma delimited)" where the list separator is ";": Windows-1252 bytes.
+  const cp1252 = (s: string) => Buffer.from([...s].map((c) => ({ '’': 0x92, '“': 0x93, '”': 0x94, '–': 0x96, '£': 0xa3, '°': 0xb0 } as Record<string, number>)[c] ?? c.charCodeAt(0)));
+  const header = 'type;question;option_a;option_b;option_c;correct;marks\r\n';
+  const good = 'Multiple choice;"Which is faster, RAM or an SSD?";RAM;SSD;;A;1\r\nShort answer;“What’s 100 °C – in °F?”;;;;212;2\r\n';
+  const wrong = header + good + 'Multiple choice;Price of a mouse?;£5;£10;;E;1\r\n';
+  const fixed = header + good + 'Multiple choice;Price of a mouse?;£5;£10;;B;1\r\n';
+
+  const { page: t, ctx } = await asUser(browser, 'schoolteacher@profjero.test');
+  await t.setViewportSize({ width: 390, height: 844 });
+  await t.goto(`/teach/banks/${BANK}`);
+  await t.getByRole('button', { name: 'Import from CSV' }).click();
+  const dlg = t.getByRole('dialog');
+  const [download] = await Promise.all([t.waitForEvent('download'), dlg.getByRole('button', { name: 'Download template' }).click()]);
+  expect(download.suggestedFilename()).toBe('questions-template.csv');
+  await dlg.getByTestId('csv-input').setInputFiles({ name: 'questions.csv', mimeType: 'text/csv', buffer: cp1252(wrong) });
+  await expect(dlg.getByTestId('import-preview')).toContainText('semicolon separated · Windows-1252');
+  await expect(dlg.getByTestId('row-bad')).toHaveCount(1);
+  await expect(dlg.getByTestId('row-bad')).toContainText('there is no option E');
+  await expect(dlg.getByTestId('import-run')).toBeDisabled();
+  await dlg.getByTestId('csv-input').setInputFiles({ name: 'questions.csv', mimeType: 'text/csv', buffer: cp1252(fixed) });
+  await expect(dlg.getByTestId('row-ok')).toHaveCount(3);
+  await expect(dlg).toContainText('“What’s 100 °C – in °F?”');
+  await dlg.getByTestId('import-run').click();
+  await expect(dlg).toHaveCount(0);
+  await expect(t.getByText('Which is faster, RAM or an SSD?').locator('visible=true')).toBeVisible();
+  expect((await db.query(`select prompt from public.questions where bank_id = $1 and type = 'short_answer'`, [BANK])).rows[0].prompt).toBe('“What’s 100 °C – in °F?”');
+
+  // Duplicate to the same class (a resit) and another class: two drafts with no dates.
+  await t.goto('/teach/assessments');
+  await t.getByRole('button', { name: 'Duplicate Hardware quiz (E2E)' }).locator('visible=true').click();
+  const dup = t.getByRole('dialog');
+  await expect(dup).toContainText('for a resit or make-up');
+  await dup.getByLabel('Title of the copy').fill('Hardware quiz — resit');
+  await dup.getByRole('checkbox').nth(0).check();
+  await dup.getByText(/SHS 2 Arts/).click();
+  await dup.getByTestId('duplicate-run').click();
+  await expect(dup.getByTestId('duplicate-done')).toContainText('Copied to 2 places');
+  const copies = (await db.query(`select class_id, status, closes_at from public.assessments where title = 'Hardware quiz — resit' order by class_id`)).rows;
+  expect(copies.map((c) => [c.class_id, c.status, c.closes_at])).toEqual([['00000000-0000-4000-c000-000000000010', 'draft', null], [CLASS2, 'draft', null]]);
+  expect(await t.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
+  await ctx.close();
+  await db.query(`update public.platform_settings set value = 'false'::jsonb where key = 'features.teacher_tools'`);
+  await db.end();
+});

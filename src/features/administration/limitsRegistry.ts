@@ -68,4 +68,9 @@ export const LIMIT_FEATURES: LimitFeature[] = [
       { key: 'per_device_hour', label: 'Reports per phone per hour', unit: 'per hour', min: 0, max: 60 },
       { key: 'keep_days', label: 'Keep reports for', unit: 'days', min: 1, max: 90 },
     ] },
+  { id: 'question_import', name: 'Question import (CSV)', costs: 'Supabase database space (text only; the file itself is never stored)',
+    why: 'Teachers add many questions to a bank at once. A cap per import keeps one file from adding thousands of rows.',
+    offNote: 'Teachers see “Question import is switched off for now.” Adding questions one by one still works.',
+    defaults: { enabled: true, max_rows: 200 },
+    fields: [{ key: 'max_rows', label: 'Questions per import', unit: 'questions', min: 1, max: 1000, hint: 'A larger school file can be split into parts.' }] },
 ];

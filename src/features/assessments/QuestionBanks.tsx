@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Library, Pencil, Plus, Trash2, X } from 'lucide-react';
+import { FileUp, Library, Pencil, Plus, Trash2, X } from 'lucide-react';
 import { Badge, Button, Card, CardBody, DataTable, Dialog, EmptyState, Field, Input, LoadingBlock, PageHeader, Select, Textarea, useToast } from '@/components/ui';
 import { supabase, unwrap } from '@/lib/supabase';
 import { pageOf, useClientPage, usePagedQuery, useSearchParamState } from '@/lib/paging';
@@ -9,6 +9,8 @@ import { fromNow } from '@/lib/dates';
 import { errorMessage } from '@/lib/utils';
 import { useAuth } from '@/features/authentication/AuthProvider';
 import { useManagedCourses } from '@/features/teachers/queries';
+import { useFeature } from '@/lib/features';
+import { ImportQuestionsDialog } from './ImportQuestions';
 
 export const QTYPES: { v: string; label: string }[] = [
   { v: 'multiple_choice', label: 'Multiple choice' }, { v: 'multiple_select', label: 'Multiple select' }, { v: 'true_false', label: 'True / false' },
@@ -70,11 +72,16 @@ export function BankEditor() {
     return pageOf(await qq) as unknown as { rows: QRow[]; total: number };
   } });
   const [editing, setEditing] = useState<string | 'new' | null>(null);
+  const tools = useFeature('teacher_tools');
+  const [importing, setImporting] = useState(false);
   if (bank.isLoading) return <LoadingBlock />;
   if (!bank.data) return <EmptyState title="Bank not found" />;
   return (
     <div>
-      <PageHeader back={{ to: '/teach/banks', label: 'Question banks' }} title={bank.data.title} actions={<Button leftIcon={<Plus className="h-4 w-4" />} onClick={() => setEditing('new')}>Add question</Button>} />
+      <PageHeader back={{ to: '/teach/banks', label: 'Question banks' }} title={bank.data.title} actions={<>
+        {tools.visible && <Button variant="outline" leftIcon={<FileUp className="h-4 w-4" />} onClick={() => setImporting(true)}>Import from CSV{tools.preview ? ' (preview)' : ''}</Button>}
+        <Button leftIcon={<Plus className="h-4 w-4" />} onClick={() => setEditing('new')}>Add question</Button>
+      </>} />
       <Select value={filter} onChange={(e) => setFilter(e.target.value)} className="mb-4 max-w-xs" aria-label="Filter by type"><option value="">All types</option>{QTYPES.map((t) => <option key={t.v} value={t.v}>{t.label}</option>)}</Select>
       {qs.isLoading ? <LoadingBlock /> : (
         <DataTable rows={qs.rows} pager={qs.pager} rowKey={(r) => r.id} empty={<EmptyState title={filter ? 'No questions of this type' : 'No questions yet'} action={<Button onClick={() => setEditing('new')}>Add a question</Button>} />} columns={[
@@ -86,6 +93,7 @@ export function BankEditor() {
           { key: 'a', header: '', cell: (r) => <div className="flex justify-end gap-1"><Button size="icon" variant="ghost" aria-label="Edit question" onClick={() => setEditing(r.id)}><Pencil className="h-4 w-4" /></Button><Button size="icon" variant="ghost" aria-label="Delete question" onClick={async () => { const { error } = await supabase.from('questions').delete().eq('id', r.id); if (error) toast.error('Cannot delete', /foreign key|violates/i.test(error.message) ? 'This question is used in an assessment. Remove it there first.' : error.message); else void qs.refetch(); }}><Trash2 className="h-4 w-4" /></Button></div> },
         ]} />
       )}
+      {tools.visible && <ImportQuestionsDialog bankId={bankId!} open={importing} onClose={() => setImporting(false)} onImported={() => void qc.invalidateQueries({ queryKey: ['bank-questions', bankId] })} />}
       <QuestionEditorDialog bankId={bankId!} questionId={editing} onClose={() => { setEditing(null); void qc.invalidateQueries({ queryKey: ['bank-questions', bankId] }); }} />
     </div>
   );

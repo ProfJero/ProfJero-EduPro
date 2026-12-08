@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowDown, ArrowUp, Send, Trash2, Eye } from 'lucide-react';
+import { ArrowDown, ArrowUp, Copy, Send, Trash2, Eye } from 'lucide-react';
 import { Alert, Badge, Button, Card, CardBody, CardHeader, Checkbox, DataTable, EmptyState, Field, Input, LoadingBlock, PageHeader, Select, StatusBadge, Tabs, Textarea, useToast } from '@/components/ui';
 import { supabase, unwrap } from '@/lib/supabase';
 import { fmtDateTime, isoToLocalInput, localInputToIso } from '@/lib/dates';
@@ -11,6 +11,7 @@ import { CloseAttemptDialog, GrantChip, GrantDialog, GrantLog, IntegrityNote, us
 import { useFeature } from '@/lib/features';
 import { effectiveIntegrity, IntegrityFields, useIntegrityDefaults, type IntegritySettings } from './integrity';
 import { FlagDetailsDialog } from './penalties';
+import { DuplicateAssessmentDialog } from './DuplicateAssessment';
 import { usePagedQuery, useSearchBox, useSearchParamState } from '@/lib/paging';
 
 type A = {
@@ -31,6 +32,8 @@ export function AssessmentBuilder() {
   const [form, setForm] = useState<A | null>(null);
   const integ = useFeature('quiz_integrity');
   const integDefaults = useIntegrityDefaults();
+  const tools = useFeature('teacher_tools');
+  const [copying, setCopying] = useState(false);
   useEffect(() => { if (aQ.data) setForm(aQ.data); }, [aQ.data]);
   if (aQ.isLoading || !form) return aQ.isLoading ? <LoadingBlock /> : <EmptyState title="Assessment not found" />;
   const a = aQ.data!;
@@ -57,7 +60,11 @@ export function AssessmentBuilder() {
   return (
     <div className="space-y-6">
       <PageHeader back={{ to: '/teach/assessments', label: 'Assessments' }} eyebrow={<span className="inline-flex items-center gap-2">{a.kind} <StatusBadge status={a.status} /></span>} title={a.title}
-        actions={a.status === 'published' ? <Button variant="outline" onClick={() => setStatus('unpublished')}>Unpublish</Button> : <Button variant="success" leftIcon={<Send className="h-4 w-4" />} onClick={() => setStatus('published')}>Publish</Button>} />
+        actions={<>
+          {tools.visible && <Button variant="outline" leftIcon={<Copy className="h-4 w-4" />} onClick={() => setCopying(true)}>Duplicate{tools.preview ? ' (preview)' : ''}</Button>}
+          {a.status === 'published' ? <Button variant="outline" onClick={() => setStatus('unpublished')}>Unpublish</Button> : <Button variant="success" leftIcon={<Send className="h-4 w-4" />} onClick={() => setStatus('published')}>Publish</Button>}
+        </>} />
+      {tools.visible && <DuplicateAssessmentDialog source={copying ? a : null} onClose={() => setCopying(false)} />}
       <Tabs value={params.get('tab') ?? 'questions'} onValueChange={(v) => setParams({ tab: v }, { replace: true })} tabs={[
         { value: 'questions', label: `Questions (${qs.length})`, content: (
           <div className="grid gap-6 xl:grid-cols-[1fr_24rem]">

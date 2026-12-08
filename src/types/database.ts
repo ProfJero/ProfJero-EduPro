@@ -2354,6 +2354,9 @@ isOneToOne: false
               "code": string,"description": string,"framework": string,"grade_level": string,"id": string,"kind": string,"path": string,"rank": number,"title": string
             }[]
                            },
+"duplicate_assessment":
+{ Args: { "p_assessment": string,"p_class"?: string,"p_course"?: string,"p_title"?: string }; Returns: string
+                           },
 "duplicate_lesson":
 { Args: { "p_lesson": string }; Returns: string
                            },
@@ -2393,6 +2396,9 @@ isOneToOne: false
                            },
 "grant_subscription":
 { Args: { "p_ends_at": string,"p_notes"?: string,"p_plan_code": string,"p_school": string,"p_source"?: string,"p_user": string }; Returns: string
+                           },
+"import_questions":
+{ Args: { "p_bank": string,"p_rows": Json }; Returns: number
                            },
 "import_students":
 { Args: { "p_class": string,"p_rows": Json,"p_school": string }; Returns: Json
