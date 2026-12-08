@@ -1,10 +1,10 @@
 import { CertificateSettings } from '@/features/certificates/AdminCertificateSettings';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { Badge, Button, DataTable, Dialog, EmptyState, Field, Input, LoadingBlock, PageHeader, StatusBadge, Tabs, useToast } from '@/components/ui';
 import { supabase } from '@/lib/supabase';
-import { pageOf, useDebounced, usePagedQuery, useSearchParamState } from '@/lib/paging';
+import { pageOf, usePagedQuery, useSearchBox } from '@/lib/paging';
 import { fmtDate, fmtDateTime } from '@/lib/dates';
 import { providerName } from '@/features/live/providers';
 
@@ -45,10 +45,7 @@ export function AdminCertificates() {
 function IssuedCertificates() {
   const qc = useQueryClient();
   const toast = useToast();
-  const [q, setQ] = useSearchParamState('q');
-  const [term, setTerm] = useState(q);
-  const typed = useDebounced(term.trim());
-  useEffect(() => { if (typed !== q) setQ(typed); }, [typed, q, setQ]);
+  const { q, term, setTerm } = useSearchBox();
   const [revoke, setRevoke] = useState<{ id: string; serial: string } | null>(null);
   const [rename, setRename] = useState<{ id: string; serial: string; name: string } | null>(null);
   const [reason, setReason] = useState('');

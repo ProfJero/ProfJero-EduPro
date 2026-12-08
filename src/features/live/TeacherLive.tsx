@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { CalendarPlus, ClipboardCheck, Pencil, Sparkles, XCircle } from 'lucide-react';
-import { Alert, Avatar, Button, Card, CardBody, CardHeader, Checkbox, Dialog, EmptyState, Field, Input, LoadingBlock, PageHeader, Select, Tabs, Textarea, useToast } from '@/components/ui';
+import { Alert, Avatar, Button, Card, CardBody, CardHeader, Checkbox, Dialog, EmptyState, Field, Input, LoadingBlock, PageHeader, Pager, Select, Tabs, Textarea, useToast } from '@/components/ui';
+import { pageOf, usePagedQuery, useSearchParamState } from '@/lib/paging';
 import { supabase, unwrap } from '@/lib/supabase';
 import { env } from '@/lib/env';
 import { errorMessage } from '@/lib/utils';
@@ -21,13 +22,22 @@ export function TeacherLive() {
   const [editing, setEditing] = useState<LiveSessionRow | 'new' | null>(params.get('class') ? 'new' : null);
   const [attendance, setAttendance] = useState<LiveSessionRow | null>(null);
   const [cancel, setCancel] = useState<LiveSessionRow | null>(null);
+  // Sessions last at most 10 hours. "Upcoming" loads every session that started in the last 10 hours or later
+  // (a short list); "Past & cancelled" pages older and cancelled sessions on the server, only once that tab is opened.
+  const [cutoff] = useState(() => new Date(Date.now() - 10 * 3600_000).toISOString());
+  const [tab, setTab] = useSearchParamState('tab', 'ppage');
   const { data, isLoading } = useQuery({
-    queryKey: ['host-all-sessions', user?.id],
-    queryFn: async () => unwrap(await supabase.from('live_sessions').select(LIVE_SELECT).eq('host_id', user!.id).order('starts_at', { ascending: false }).limit(200)) as unknown as LiveSessionRow[],
+    queryKey: ['host-all-sessions', user?.id, 'recent'],
+    queryFn: async () => unwrap(await supabase.from('live_sessions').select(LIVE_SELECT).eq('host_id', user!.id).neq('status', 'cancelled').gte('starts_at', cutoff).order('starts_at', { ascending: false })) as unknown as LiveSessionRow[],
+  });
+  const older = usePagedQuery({
+    queryKey: ['host-all-sessions', user?.id, 'past'], param: 'ppage', enabled: tab === 'past' && Boolean(user),
+    fetch: async (from, to) => pageOf(await supabase.from('live_sessions').select(LIVE_SELECT, { count: 'exact' }).eq('host_id', user!.id).or(`status.eq.cancelled,starts_at.lt.${cutoff}`).order('starts_at', { ascending: false }).order('id').range(from, to)) as unknown as { rows: LiveSessionRow[]; total: number },
   });
   const now = Date.now();
-  const upcoming = (data ?? []).filter((s) => new Date(s.starts_at).getTime() + s.duration_minutes * 60_000 > now && s.status !== 'cancelled').reverse();
-  const past = (data ?? []).filter((s) => !upcoming.includes(s));
+  const upcoming = (data ?? []).filter((s) => new Date(s.starts_at).getTime() + s.duration_minutes * 60_000 > now).reverse();
+  const justEnded = (data ?? []).filter((s) => !upcoming.includes(s));
+  const past = older.pager.page === 0 ? [...justEnded, ...older.rows] : older.rows;
   const manage = (s: LiveSessionRow) => (
     <div className="flex gap-1">
       <Button size="icon" variant="ghost" aria-label="Edit or reschedule" onClick={() => setEditing(s)}><Pencil className="h-4 w-4" /></Button>
@@ -39,9 +49,9 @@ export function TeacherLive() {
     <div>
       <PageHeader title="Live classes" description="Schedule sessions on Google Meet, Zoom, Jitsi or any meeting link. Learners see them in their timetable and get reminders." actions={<Button leftIcon={<CalendarPlus className="h-4 w-4" />} onClick={() => setEditing('new')}>Schedule session</Button>} />
       {isLoading ? <LoadingBlock /> : (
-        <Tabs tabs={[
+        <Tabs value={tab || 'up'} onValueChange={(v) => setTab(v === 'up' ? '' : v)} tabs={[
           { value: 'up', label: 'Upcoming', count: upcoming.length, content: upcoming.length ? <div className="space-y-3">{upcoming.map((s) => <SessionCard key={s.id} s={s} manage={manage(s)} />)}</div> : <EmptyState icon={<CalendarPlus className="h-7 w-7" />} title="No upcoming sessions" action={<Button onClick={() => setEditing('new')}>Schedule one</Button>} /> },
-          { value: 'past', label: 'Past & cancelled', count: past.length, content: past.length ? <div className="space-y-3">{past.map((s) => <SessionCard key={s.id} s={s} manage={manage(s)} />)}</div> : <EmptyState title="No past sessions" /> },
+          { value: 'past', label: 'Past & cancelled', count: older.data ? older.total + justEnded.length : undefined, content: older.isLoading ? <LoadingBlock /> : past.length ? <div className="space-y-3">{past.map((s) => <SessionCard key={s.id} s={s} manage={manage(s)} />)}<Pager pager={older.pager} /></div> : <EmptyState title="No past sessions" /> },
         ]} />
       )}
       <SessionDialog session={editing} defaultClass={params.get('class')} onClose={() => setEditing(null)} />

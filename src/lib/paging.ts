@@ -1,5 +1,5 @@
 /** 1.9 Pagination: one page of a list at a time, with the page number kept in the address so Back and refresh keep it. */
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 
@@ -41,6 +41,20 @@ export function useDebounced<T>(value: T, ms = 350): T {
   const [v, setV] = useState(value);
   useEffect(() => { const t = setTimeout(() => setV(value), ms); return () => clearTimeout(t); }, [value, ms]);
   return v;
+}
+
+/**
+ * A search box whose search is kept in the address (?q=) and applied once typing stops.
+ * Back/Forward change the address; the box follows it, and a half-typed old value is never pushed over it.
+ */
+export function useSearchBox(key = 'q', pageKey = 'page') {
+  const [q, setQ] = useSearchParamState(key, pageKey);
+  const [term, setTerm] = useState(q);
+  const typed = useDebounced(term.trim());
+  const last = useRef(q);
+  useEffect(() => { if (q !== last.current) { last.current = q; setTerm(q); } }, [q]);
+  useEffect(() => { if (typed === term.trim() && typed !== last.current) { last.current = typed; setQ(typed); } }, [typed, term, setQ]);
+  return { q, term, setTerm };
 }
 
 export const rangeOf = (page: number, size = PAGE_SIZE): [number, number] => [page * size, page * size + size - 1];

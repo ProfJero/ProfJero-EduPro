@@ -390,3 +390,69 @@ test('1.9a Paging: admin lists show 25 a page with the range, the page is kept i
   await expect(o.getByTestId('pager')).toHaveCount(0);
   await ctx.close();
 });
+
+test('1.9b Paging: quiz Results 25 students a page, ticks kept across pages, name search, CSV still has everyone', async ({ browser }) => {
+  const QUIZ = '00000000-0000-4000-e19b-000000000101'; const CLASS = '00000000-0000-4000-c000-000000000010';
+  const pg = (await import('pg')).default;
+  const db = new pg.Client({ connectionString: process.env.DB_URL ?? 'postgresql://postgres:postgres@127.0.0.1:54322/postgres' });
+  await db.connect();
+  // 30 extra students in the class (fixture users: they never log in).
+  await db.query(`
+    insert into auth.users (instance_id, id, aud, role, email, raw_user_meta_data, created_at, updated_at)
+      select '00000000-0000-0000-0000-000000000000', ('00000000-0000-4000-f19b-' || lpad(g::text, 12, '0'))::uuid, 'authenticated', 'authenticated',
+        'paging' || g || '@profjero.test', jsonb_build_object('full_name', 'Paging Student ' || lpad(g::text, 2, '0')), now(), now()
+      from generate_series(1, 30) g;
+    insert into public.school_memberships (school_id, user_id, role, status)
+      select '00000000-0000-4000-b000-000000000001', ('00000000-0000-4000-f19b-' || lpad(g::text, 12, '0'))::uuid, 'student', 'active' from generate_series(1, 30) g;
+    insert into public.class_enrolments (class_id, user_id)
+      select '${CLASS}', ('00000000-0000-4000-f19b-' || lpad(g::text, 12, '0'))::uuid from generate_series(1, 30) g;
+    insert into public.assessments (id, title, class_id, status, max_attempts, closes_at, results_visibility, created_by)
+      values ('${QUIZ}', 'Paging quiz (E2E)', '${CLASS}', 'published', 1, now() + interval '1 day', 'immediate', '00000000-0000-4000-a000-000000000006');
+    insert into public.assessment_attempts (assessment_id, user_id, attempt_no, status, started_at, submitted_at)
+      select '${QUIZ}', ('00000000-0000-4000-f19b-' || lpad(g::text, 12, '0'))::uuid, 1, 'submitted', now() - interval '2 hours', now() - (g || ' minutes')::interval
+      from generate_series(1, 30) g;
+    update public.platform_settings set value = 'true' where key = 'features.extra_attempts';`);
+  const total = Number((await db.query(`select count(*) from public.class_enrolments where class_id = $1 and status = 'active'`, [CLASS])).rows[0].count);
+
+  const { page: t, ctx } = await asUser(browser, 'schoolteacher@profjero.test');
+  await t.setViewportSize({ width: 390, height: 844 });
+  await t.goto(`/teach/assessments/${QUIZ}?tab=results`);
+  const status = t.getByTestId('pager-status');
+  await expect(status).toHaveText(`1–25 of ${total}`);
+  // Tick one student on page 1 and one on page 2; both stay ticked.
+  await t.getByLabel('Select Paging Student 01').locator('visible=true').check();
+  await t.getByRole('button', { name: 'Next' }).click();
+  await expect(status).toHaveText(`26–${total} of ${total}`);
+  await t.getByLabel('Select Paging Student 30').locator('visible=true').check();
+  await expect(t.getByTestId('grant-picked')).toHaveText('Give another attempt (2)');
+  await t.getByRole('button', { name: 'Previous' }).click();
+  await expect(t.getByLabel('Select Paging Student 01').locator('visible=true')).toBeChecked();
+  // The name search jumps to a student and keeps the ticks.
+  await t.getByLabel('Find a student').fill('student 17');
+  await expect(t.getByText('Paging Student 17').locator('visible=true').first()).toBeVisible();
+  await expect(t.getByText('Paging Student 01')).toHaveCount(0);
+  await expect(t.getByTestId('pager')).toHaveCount(0);
+  await expect(t.getByTestId('grant-picked')).toHaveText('Give another attempt (2)');
+  // Both ticked students reach the grant dialog.
+  await t.getByTestId('grant-picked').click();
+  await expect(t.getByRole('dialog')).toContainText('For 2 selected students');
+  await t.keyboard.press('Escape');
+  // CSV export still fetches every attempt, not just the page or the search.
+  const [csv] = await Promise.all([t.waitForEvent('download'), t.getByRole('button', { name: 'Export CSV' }).click()]);
+  expect(csv.suggestedFilename()).toContain('Paging quiz (E2E)');
+  const lines = (await (await import('node:fs/promises')).readFile(await csv.path(), 'utf8')).trim().split(/\r?\n/);
+  expect(lines.length).toBe(31); // header + all 30 attempts, although only 1 student matched the search
+  expect(await t.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
+
+  // The Students page pages on the server and searches there too.
+  await t.goto('/teach/students');
+  await expect(status).toHaveText(new RegExp(`^1–25 of \\d+$`));
+  await t.getByLabel('Search students').fill('Paging Student 2');
+  await expect(t.getByTestId('pager')).toHaveCount(0); // 11 matches fit on one page
+  await expect(t.getByText('Paging Student 29').locator('visible=true').first()).toBeVisible();
+  await expect(t.getByText('Paging Student 01')).toHaveCount(0);
+  await ctx.close();
+
+  await db.query(`update public.platform_settings set value = 'false' where key = 'features.extra_attempts'`);
+  await db.end();
+});

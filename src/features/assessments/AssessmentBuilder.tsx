@@ -11,6 +11,7 @@ import { CloseAttemptDialog, GrantChip, GrantDialog, GrantLog, IntegrityNote, us
 import { useFeature } from '@/lib/features';
 import { effectiveIntegrity, IntegrityFields, useIntegrityDefaults, type IntegritySettings } from './integrity';
 import { FlagDetailsDialog } from './penalties';
+import { usePagedQuery, useSearchBox } from '@/lib/paging';
 
 type A = {
   id: string; title: string; instructions: string; kind: string; course_id: string | null; class_id: string | null; opens_at: string | null; closes_at: string | null;
@@ -123,30 +124,43 @@ export function AssessmentBuilder() {
 }
 
 type Row = { attempt_id: string | null; user_id: string; learner_name: string; attempt_no: number; status: string; started_at: string | null; submitted_at: string | null; score: number | null; max_score: number | null; percentage: number | null; passed: boolean | null; pending_manual: boolean | null; not_counted: boolean; allowed_attempts: number;
-  flags?: number; leaves?: number; offline_minutes?: number; auto_reason?: string | null; raw_score?: number | null; penalties?: { id: string; kind: string; text: string }[] | null };
+  flags?: number; leaves?: number; offline_minutes?: number; auto_reason?: string | null; raw_score?: number | null; penalties?: { id: string; kind: string; text: string }[] | null;
+  total_count?: number; submitted_count?: number; marking_count?: number; average_pct?: number | null };
 
 function Results({ assessment, onReleased }: { assessment: A; onReleased: () => void }) {
   const toast = useToast();
   const extra = useFeature('extra_attempts');
   const integ = useFeature('quiz_integrity');
-  const { data, isLoading, refetch } = useQuery({ queryKey: ['assessment-results', assessment.id], queryFn: async () => unwrap(await supabase.rpc('assessment_results_overview', { p_assessment: assessment.id })) as Row[] });
+  // 25 students a page (a student's attempts stay together); the summary badges count the whole quiz.
+  const { q, term, setTerm } = useSearchBox();
+  const { rows, data, isLoading, refetch, pager } = usePagedQuery({
+    queryKey: ['assessment-results', assessment.id, q],
+    fetch: async (from, to) => {
+      const r = unwrap(await supabase.rpc('assessment_results_overview', { p_assessment: assessment.id, p_limit: to - from + 1, p_offset: from, p_search: q || undefined })) as Row[];
+      return { rows: r, total: Number(r[0]?.total_count ?? 0) };
+    },
+  });
+  const [summary, setSummary] = useState<{ submitted: number; marking: number; avg: number | null } | null>(null);
+  useEffect(() => { const r = data?.rows[0]; if (r) setSummary({ submitted: Number(r.submitted_count ?? 0), marking: Number(r.marking_count ?? 0), avg: r.average_pct == null ? null : Math.round(Number(r.average_pct)) }); }, [data]);
   const g = useGrants(assessment.id, extra.visible);
   const grants = useQuery({ queryKey: g.key, queryFn: g.fn, enabled: g.enabled });
-  const [picked, setPicked] = useState<Set<string>>(new Set());
+  // Ticked students are remembered with their attempts, so they stay ticked on other pages.
+  const [picked, setPicked] = useState<Map<string, Learner>>(new Map());
   const [grantFor, setGrantFor] = useState<Learner[] | null>(null);
   const [closing, setClosing] = useState<Row | null>(null);
   const [flagsFor, setFlagsFor] = useState<string | null>(null);
   if (isLoading) return <LoadingBlock />;
-  const rows = data ?? [];
-  const done = rows.filter((r) => r.attempt_id && !['in_progress', 'void'].includes(r.status) && !r.not_counted);
-  const avg = done.length ? Math.round(done.reduce((s, r) => s + Number(r.percentage ?? 0), 0) / done.length) : null;
   const learner = (id: string): Learner => ({
     user_id: id, learner_name: rows.find((r) => r.user_id === id)?.learner_name ?? 'Student',
     attempts: rows.filter((r) => r.user_id === id && r.attempt_id).map((r) => ({ attempt_id: r.attempt_id!, attempt_no: r.attempt_no, status: r.status, not_counted: r.not_counted, percentage: r.percentage })),
   });
   const grantsOf = (id: string) => (grants.data ?? []).filter((x) => x.learner_id === id);
-  const toggle = (id: string) => setPicked((p) => { const n = new Set(p); if (n.has(id)) n.delete(id); else n.add(id); return n; });
-  const refresh = () => { void refetch(); void grants.refetch(); setPicked(new Set()); };
+  const toggle = (id: string) => setPicked((p) => { const n = new Map(p); if (n.has(id)) n.delete(id); else n.set(id, learner(id)); return n; });
+  const refresh = () => { void refetch(); void grants.refetch(); setPicked(new Map()); };
+  const exportCsv = async () => {
+    const all = unwrap(await supabase.rpc('assessment_results_overview', { p_assessment: assessment.id })) as Row[];
+    downloadCsv(`${assessment.title}-results.csv`, all.filter((r) => r.attempt_id).map((r) => ({ learner: r.learner_name, attempt: r.attempt_no, status: r.not_counted ? 'not counted' : r.status, submitted_at: r.submitted_at ?? '', score: r.score ?? '', max: r.max_score ?? '', percent: r.percentage ?? '', passed: r.passed ?? '' })));
+  };
   const status = (r: Row) => {
     if (r.status === 'not_started') return <Badge>Not started</Badge>;
     if (r.status === 'void') return <Badge tone="red">Void</Badge>;
@@ -157,17 +171,19 @@ function Results({ assessment, onReleased }: { assessment: A; onReleased: () => 
     <div className="space-y-4">
       {extra.preview && <Alert tone="warning" title="Preview — extra attempts are hidden from teachers">Only platform admins see these controls until “Extra attempts” is switched on in Usage limits & switches → New features.</Alert>}
       <div className="flex flex-wrap items-center gap-3">
-        <Badge>{done.length} submitted</Badge><Badge tone="amber">{rows.filter((r) => r.pending_manual && !r.not_counted).length} need marking</Badge>{avg != null && <Badge tone="brand">Average {avg}%</Badge>}
+        {summary && <><Badge>{summary.submitted} submitted</Badge><Badge tone="amber">{summary.marking} need marking</Badge>{summary.avg != null && <Badge tone="brand">Average {summary.avg}%</Badge>}</>}
         <span className="flex-1" />
-        {extra.visible && <Button size="sm" variant="secondary" disabled={!picked.size} onClick={() => setGrantFor([...picked].map(learner))}>Give another attempt{picked.size ? ` (${picked.size})` : ''}</Button>}
+        {extra.visible && picked.size > 0 && <button type="button" className="text-sm font-semibold text-ink-500 underline" onClick={() => setPicked(new Map())}>Clear ticks</button>}
+        {extra.visible && <Button size="sm" variant="secondary" disabled={!picked.size} onClick={() => setGrantFor([...picked.values()])} data-testid="grant-picked">Give another attempt{picked.size ? ` (${picked.size})` : ''}</Button>}
         {assessment.results_visibility === 'manual' && (assessment.results_released ? <Badge tone="green">Results released</Badge> : <Button size="sm" variant="success" onClick={async () => {
           const { data: n, error } = await supabase.rpc('release_results', { p_assessment: assessment.id });
           if (error) toast.error('Could not release', error.message); else { toast.success(`Results released to ${n} learner(s)`); onReleased(); void refetch(); }
         }}>Release results</Button>)}
-        <Button size="sm" variant="outline" disabled={!rows.length} onClick={() => downloadCsv(`${assessment.title}-results.csv`, rows.filter((r) => r.attempt_id).map((r) => ({ learner: r.learner_name, attempt: r.attempt_no, status: r.not_counted ? 'not counted' : r.status, submitted_at: r.submitted_at ?? '', score: r.score ?? '', max: r.max_score ?? '', percent: r.percentage ?? '', passed: r.passed ?? '' })))}>Export CSV</Button>
+        <Button size="sm" variant="outline" disabled={!pager.total && !q} onClick={() => void exportCsv().catch((e) => toast.error('Could not export', errorMessage(e)))}>Export CSV</Button>
       </div>
       {extra.visible && <IntegrityNote />}
-      <DataTable rows={rows} rowKey={(r) => r.attempt_id ?? `none-${r.user_id}`} empty={<EmptyState title="No attempts yet" />} columns={[
+      <Input value={term} onChange={(e) => setTerm(e.target.value)} placeholder="Find a student" aria-label="Find a student" className="max-w-sm" />
+      <DataTable rows={rows} pager={pager} rowKey={(r) => r.attempt_id ?? `none-${r.user_id}`} empty={<EmptyState title={q ? 'No students match' : 'No attempts yet'} />} columns={[
         ...(extra.visible ? [{ key: 'pick', header: <span className="sr-only">Select</span>, cell: (r: Row) => <input type="checkbox" className="h-4 w-4 accent-[var(--color-brand-600)]" aria-label={`Select ${r.learner_name}`} checked={picked.has(r.user_id)} onChange={() => toggle(r.user_id)} /> }] : []),
         { key: 'n', header: 'Learner', primary: true, cell: (r) => <div className="min-w-0">{r.learner_name}{extra.visible && <GrantChip grants={grantsOf(r.user_id)} />}</div> },
         { key: 'a', header: 'Attempt', cell: (r) => (r.attempt_id ? `${r.attempt_no} of ${r.allowed_attempts}` : `0 of ${r.allowed_attempts}`) },

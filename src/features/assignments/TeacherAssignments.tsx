@@ -11,6 +11,7 @@ import { getSubmissionFileUrl } from '@/features/media/upload';
 import { MediaPicker } from '@/features/media/MediaPicker';
 import { useTeachingTargets } from '@/features/assessments/TeacherAssessments';
 import { ASSIGNMENT_SELECT, type AssignmentRow } from './queries';
+import { pageOf, usePagedQuery, useSearchBox } from '@/lib/paging';
 
 export function TeacherAssignments() {
   const { user } = useAuth();
@@ -20,22 +21,24 @@ export function TeacherAssignments() {
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState('');
   const [target, setTarget] = useState('');
-  const { data, isLoading } = useQuery({
+  const { rows, isLoading, pager } = usePagedQuery({
     queryKey: ['teacher-assignments', targets.courseIds.join(), targets.classIds.join()],
     enabled: !targets.loading,
-    queryFn: async () => {
+    fetch: async (from, to) => {
       const ors = [targets.courseIds.length && `course_id.in.(${targets.courseIds.join(',')})`, targets.classIds.length && `class_id.in.(${targets.classIds.join(',')})`].filter(Boolean).join(',');
-      if (!ors) return [] as AssignmentRow[];
-      return unwrap(await supabase.from('assignments').select(ASSIGNMENT_SELECT).or(ors).order('created_at', { ascending: false })) as unknown as AssignmentRow[];
+      if (!ors) return { rows: [] as AssignmentRow[], total: 0 };
+      return pageOf(await supabase.from('assignments').select(ASSIGNMENT_SELECT, { count: 'exact' }).or(ors).order('created_at', { ascending: false }).order('id').range(from, to)) as unknown as { rows: AssignmentRow[]; total: number };
     },
   });
-  const toMark = useQuery({ queryKey: ['submitted-counts'], queryFn: async () => unwrap(await supabase.from('assignment_submissions').select('assignment_id').eq('status', 'submitted')) });
+  // "To mark" counts for the assignments on this page only.
+  const ids = rows.map((r) => r.id);
+  const toMark = useQuery({ queryKey: ['submitted-counts', ids.join()], enabled: ids.length > 0, queryFn: async () => unwrap(await supabase.from('assignment_submissions').select('assignment_id').eq('status', 'submitted').in('assignment_id', ids)) });
   const n = (id: string) => (toMark.data ?? []).filter((x) => x.assignment_id === id).length;
   return (
     <div>
       <PageHeader title="Assignments" description="Set work, collect submissions and give feedback." actions={<Button leftIcon={<Plus className="h-4 w-4" />} onClick={() => setOpen(true)} disabled={!targets.options.length}>New assignment</Button>} />
       {isLoading || targets.loading ? <LoadingBlock /> : (
-        <DataTable rows={data ?? []} rowKey={(r) => r.id} empty={<EmptyState icon={<ClipboardList className="h-7 w-7" />} title="No assignments yet" />} columns={[
+        <DataTable rows={rows} pager={pager} rowKey={(r) => r.id} empty={<EmptyState icon={<ClipboardList className="h-7 w-7" />} title="No assignments yet" />} columns={[
           { key: 't', header: 'Assignment', primary: true, cell: (r) => <Link to={`/teach/assignments/${r.id}`} className="font-semibold hover:text-brand-700">{r.title}</Link> },
           { key: 'c', header: 'For', cell: (r) => r.course?.title ?? r.cls?.name },
           { key: 'd', header: 'Due', cell: (r) => (r.due_at ? fmtDateTime(r.due_at) : '—') },
@@ -58,7 +61,8 @@ export function TeacherAssignments() {
   );
 }
 
-type Sub = { user_id: string; learner_name: string; submission_id: string | null; status: string; submitted_at: string | null; is_late: boolean; score: number | null; graded_at: string | null; file_count: number };
+type Sub = { user_id: string; learner_name: string; submission_id: string | null; status: string; submitted_at: string | null; is_late: boolean; score: number | null; graded_at: string | null; file_count: number;
+  total_count?: number; submitted_count?: number; graded_count?: number; missing_count?: number; late_count?: number };
 type Criterion = { id: string; title: string; description: string | null; max_points: number; position: number };
 
 export function AssignmentManagePage() {
@@ -66,15 +70,27 @@ export function AssignmentManagePage() {
   const qc = useQueryClient();
   const toast = useToast();
   const aQ = useQuery({ queryKey: ['assignment-edit', assignmentId], queryFn: async () => unwrap(await supabase.from('assignments').select(ASSIGNMENT_SELECT).eq('id', assignmentId!).maybeSingle()) as unknown as AssignmentRow | null });
-  const subs = useQuery({ queryKey: ['assignment-subs', assignmentId], queryFn: async () => unwrap(await supabase.rpc('assignment_submissions_overview', { p_assignment: assignmentId! })) as Sub[] });
+  // 25 students a page; the counts above the table cover every student.
+  const { q, term, setTerm } = useSearchBox();
+  const subs = usePagedQuery({
+    queryKey: ['assignment-subs', assignmentId, q],
+    fetch: async (from, to) => {
+      const r = unwrap(await supabase.rpc('assignment_submissions_overview', { p_assignment: assignmentId!, p_limit: to - from + 1, p_offset: from, p_search: q || undefined })) as Sub[];
+      return { rows: r, total: Number(r[0]?.total_count ?? 0) };
+    },
+  });
+  const [counts, setCounts] = useState({ submitted: 0, graded: 0, missing: 0, late: 0 });
+  useEffect(() => { const r = subs.data?.rows[0]; if (r) setCounts({ submitted: Number(r.submitted_count ?? 0), graded: Number(r.graded_count ?? 0), missing: Number(r.missing_count ?? 0), late: Number(r.late_count ?? 0) }); }, [subs.data]);
   const rubric = useQuery({ queryKey: ['rubric', assignmentId], queryFn: async () => unwrap(await supabase.from('rubric_criteria').select('*').eq('assignment_id', assignmentId!).order('position')) as Criterion[] });
   const [grading, setGrading] = useState<Sub | null>(null);
   if (aQ.isLoading) return <LoadingBlock />;
   const a = aQ.data;
   if (!a) return <EmptyState title="Assignment not found" />;
   const refresh = () => { void qc.invalidateQueries({ queryKey: ['assignment-edit', assignmentId] }); void qc.invalidateQueries({ queryKey: ['assignment-subs', assignmentId] }); void qc.invalidateQueries({ queryKey: ['teacher-assignments'] }); };
-  const rows = subs.data ?? [];
-  const counts = { submitted: rows.filter((r) => r.status === 'submitted').length, graded: rows.filter((r) => r.status === 'graded').length, missing: rows.filter((r) => r.status === 'missing' || r.status === 'draft').length, late: rows.filter((r) => r.is_late).length };
+  const exportCsv = async () => {
+    const all = unwrap(await supabase.rpc('assignment_submissions_overview', { p_assignment: a.id })) as Sub[];
+    downloadCsv(`${a.title}-submissions.csv`, all.map((r) => ({ learner: r.learner_name, status: r.status, submitted_at: r.submitted_at ?? '', late: r.is_late, score: r.score ?? '', max: a.max_marks })));
+  };
   return (
     <div className="space-y-6">
       <PageHeader back={{ to: '/teach/assignments', label: 'Assignments' }} eyebrow={a.course?.title ?? a.cls?.name} title={a.title}
@@ -84,9 +100,10 @@ export function AssignmentManagePage() {
         { value: 'submissions', label: `Submissions (${counts.submitted} to mark)`, content: (
           <div className="space-y-4">
             <div className="flex flex-wrap gap-2"><Badge tone="brand">{counts.submitted} to mark</Badge><Badge tone="green">{counts.graded} graded</Badge><Badge tone="red">{counts.missing} missing</Badge><Badge tone="amber">{counts.late} late</Badge>
-              <span className="flex-1" /><Button size="sm" variant="outline" onClick={() => downloadCsv(`${a.title}-submissions.csv`, rows.map((r) => ({ learner: r.learner_name, status: r.status, submitted_at: r.submitted_at ?? '', late: r.is_late, score: r.score ?? '', max: a.max_marks })))}>Export CSV</Button></div>
+              <span className="flex-1" /><Button size="sm" variant="outline" onClick={() => void exportCsv().catch((e) => toast.error('Could not export', errorMessage(e)))}>Export CSV</Button></div>
+            <Input value={term} onChange={(e) => setTerm(e.target.value)} placeholder="Find a student" aria-label="Find a student" className="max-w-sm" />
             {subs.isLoading ? <LoadingBlock /> : (
-              <DataTable rows={rows} rowKey={(r) => r.user_id} empty={<EmptyState title="No learners yet" />} columns={[
+              <DataTable rows={subs.rows} pager={subs.pager} rowKey={(r) => r.user_id} empty={<EmptyState title={q ? 'No students match' : 'No learners yet'} />} columns={[
                 { key: 'n', header: 'Learner', primary: true, cell: (r) => r.learner_name },
                 { key: 's', header: 'Status', cell: (r) => <StatusBadge status={r.status} /> },
                 { key: 'd', header: 'Submitted', cell: (r) => (r.submitted_at ? <>{fmtDateTime(r.submitted_at)}{r.is_late && <Badge tone="amber" className="ml-1">late</Badge>}</> : '—') },

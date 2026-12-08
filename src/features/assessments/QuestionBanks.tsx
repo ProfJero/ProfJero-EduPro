@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Library, Pencil, Plus, Trash2, X } from 'lucide-react';
 import { Badge, Button, Card, CardBody, DataTable, Dialog, EmptyState, Field, Input, LoadingBlock, PageHeader, Select, Textarea, useToast } from '@/components/ui';
 import { supabase, unwrap } from '@/lib/supabase';
+import { pageOf, useClientPage, usePagedQuery, useSearchParamState } from '@/lib/paging';
 import { fromNow } from '@/lib/dates';
 import { errorMessage } from '@/lib/utils';
 import { useAuth } from '@/features/authentication/AuthProvider';
@@ -24,6 +25,7 @@ export function useMyBanks() {
 export function QuestionBanks() {
   const { user } = useAuth();
   const { data, isLoading, refetch } = useMyBanks();
+  const paged = useClientPage(data ?? []);
   const courses = useManagedCourses();
   const toast = useToast();
   const [open, setOpen] = useState(false);
@@ -33,7 +35,7 @@ export function QuestionBanks() {
     <div>
       <PageHeader title="Question banks" description="Reusable questions you can pull into any assessment. Answer keys are never visible to learners." actions={<Button leftIcon={<Plus className="h-4 w-4" />} onClick={() => setOpen(true)}>New bank</Button>} />
       {isLoading ? <LoadingBlock /> : (
-        <DataTable rows={data ?? []} rowKey={(r) => r.id} empty={<EmptyState icon={<Library className="h-7 w-7" />} title="No question banks yet" action={<Button onClick={() => setOpen(true)}>Create a bank</Button>} />} columns={[
+        <DataTable rows={paged.rows} pager={paged.pager} rowKey={(r) => r.id} empty={<EmptyState icon={<Library className="h-7 w-7" />} title="No question banks yet" action={<Button onClick={() => setOpen(true)}>Create a bank</Button>} />} columns={[
           { key: 't', header: 'Bank', primary: true, cell: (r) => <Link to={`/teach/banks/${r.id}`} className="font-semibold hover:text-brand-700">{r.title}</Link> },
           { key: 'c', header: 'Course', cell: (r) => r.course?.title ?? <span className="text-ink-400">Personal</span> },
           { key: 'u', header: 'Updated', cell: (r) => fromNow(r.updated_at) },
@@ -61,18 +63,21 @@ export function BankEditor() {
   const qc = useQueryClient();
   const toast = useToast();
   const bank = useQuery({ queryKey: ['bank', bankId], queryFn: async () => unwrap(await supabase.from('question_banks').select('id, title').eq('id', bankId!).maybeSingle()) });
-  const qs = useQuery({ queryKey: ['bank-questions', bankId], queryFn: async () => unwrap(await supabase.from('questions').select('id, type, prompt, marks, difficulty, tags, category').eq('bank_id', bankId!).order('created_at')) as QRow[] });
+  const [filter, setFilter] = useSearchParamState('type');
+  const qs = usePagedQuery({ queryKey: ['bank-questions', bankId, filter], fetch: async (from, to) => {
+    let qq = supabase.from('questions').select('id, type, prompt, marks, difficulty, tags, category', { count: 'exact' }).eq('bank_id', bankId!).order('created_at').order('id').range(from, to);
+    if (filter) qq = qq.eq('type', filter as 'essay');
+    return pageOf(await qq) as unknown as { rows: QRow[]; total: number };
+  } });
   const [editing, setEditing] = useState<string | 'new' | null>(null);
-  const [filter, setFilter] = useState('');
   if (bank.isLoading) return <LoadingBlock />;
   if (!bank.data) return <EmptyState title="Bank not found" />;
-  const rows = (qs.data ?? []).filter((q) => !filter || q.type === filter);
   return (
     <div>
       <PageHeader back={{ to: '/teach/banks', label: 'Question banks' }} title={bank.data.title} actions={<Button leftIcon={<Plus className="h-4 w-4" />} onClick={() => setEditing('new')}>Add question</Button>} />
       <Select value={filter} onChange={(e) => setFilter(e.target.value)} className="mb-4 max-w-xs" aria-label="Filter by type"><option value="">All types</option>{QTYPES.map((t) => <option key={t.v} value={t.v}>{t.label}</option>)}</Select>
       {qs.isLoading ? <LoadingBlock /> : (
-        <DataTable rows={rows} rowKey={(r) => r.id} empty={<EmptyState title="No questions yet" action={<Button onClick={() => setEditing('new')}>Add a question</Button>} />} columns={[
+        <DataTable rows={qs.rows} pager={qs.pager} rowKey={(r) => r.id} empty={<EmptyState title={filter ? 'No questions of this type' : 'No questions yet'} action={<Button onClick={() => setEditing('new')}>Add a question</Button>} />} columns={[
           { key: 'p', header: 'Question', primary: true, cell: (r) => <button className="line-clamp-2 text-left font-medium hover:text-brand-700" onClick={() => setEditing(r.id)}>{r.prompt}</button> },
           { key: 't', header: 'Type', cell: (r) => <Badge tone="brand">{qtypeLabel(r.type)}</Badge> },
           { key: 'd', header: 'Difficulty', cell: (r) => <span className="capitalize">{r.difficulty}</span> },

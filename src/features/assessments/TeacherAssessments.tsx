@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { ClipboardCheck, Plus } from 'lucide-react';
 import { Badge, Button, DataTable, Dialog, EmptyState, Field, Input, LoadingBlock, PageHeader, Select, StatusBadge, useToast } from '@/components/ui';
 import { supabase, unwrap } from '@/lib/supabase';
+import { pageOf, usePagedQuery } from '@/lib/paging';
 import { fmtDateTime } from '@/lib/dates';
 import { useAuth } from '@/features/authentication/AuthProvider';
 import { useManagedCourses, useTeachingClasses } from '@/features/teachers/queries';
@@ -29,22 +30,24 @@ export function TeacherAssessments() {
   const [title, setTitle] = useState('');
   const [target, setTarget] = useState('');
   const [kind, setKind] = useState('quiz');
-  const { data, isLoading } = useQuery({
+  const { rows, isLoading, pager } = usePagedQuery({
     queryKey: ['teacher-assessments', targets.courseIds.join(), targets.classIds.join()],
     enabled: !targets.loading,
-    queryFn: async () => {
+    fetch: async (from, to) => {
       const ors = [targets.courseIds.length && `course_id.in.(${targets.courseIds.join(',')})`, targets.classIds.length && `class_id.in.(${targets.classIds.join(',')})`].filter(Boolean).join(',');
-      if (!ors) return [] as AssessmentRow[];
-      return unwrap(await supabase.from('assessments').select(ASSESSMENT_SELECT).or(ors).order('created_at', { ascending: false })) as unknown as AssessmentRow[];
+      if (!ors) return { rows: [] as AssessmentRow[], total: 0 };
+      return pageOf(await supabase.from('assessments').select(ASSESSMENT_SELECT, { count: 'exact' }).or(ors).order('created_at', { ascending: false }).order('id').range(from, to)) as unknown as { rows: AssessmentRow[]; total: number };
     },
   });
-  const pending = useQuery({ queryKey: ['pending-manual'], queryFn: async () => unwrap(await supabase.from('assessment_results').select('assessment_id').eq('pending_manual', true)) });
+  // "Needs marking" counts for the assessments on this page only.
+  const ids = rows.map((r) => r.id);
+  const pending = useQuery({ queryKey: ['pending-manual', ids.join()], enabled: ids.length > 0, queryFn: async () => unwrap(await supabase.from('assessment_results').select('assessment_id').eq('pending_manual', true).in('assessment_id', ids)) });
   const pendingBy = (id: string) => (pending.data ?? []).filter((p) => p.assessment_id === id).length;
   return (
     <div>
       <PageHeader title="Assessments" description="Quizzes, tests and exams with automatic and manual grading." actions={<><Link to="/teach/banks" className="self-center text-sm font-semibold text-brand-700">Question banks</Link><Button leftIcon={<Plus className="h-4 w-4" />} onClick={() => setOpen(true)} disabled={!targets.options.length}>New assessment</Button></>} />
       {isLoading || targets.loading ? <LoadingBlock /> : (
-        <DataTable rows={data ?? []} rowKey={(r) => r.id} empty={<EmptyState icon={<ClipboardCheck className="h-7 w-7" />} title="No assessments yet" description="Create a quiz or test for one of your courses or classes." />} columns={[
+        <DataTable rows={rows} pager={pager} rowKey={(r) => r.id} empty={<EmptyState icon={<ClipboardCheck className="h-7 w-7" />} title="No assessments yet" description="Create a quiz or test for one of your courses or classes." />} columns={[
           { key: 't', header: 'Assessment', primary: true, cell: (r) => <Link to={`/teach/assessments/${r.id}`} className="font-semibold hover:text-brand-700">{r.title}</Link> },
           { key: 'c', header: 'For', cell: (r) => r.course?.title ?? r.cls?.name },
           { key: 'k', header: 'Type', cell: (r) => <Badge>{r.kind}</Badge> },
