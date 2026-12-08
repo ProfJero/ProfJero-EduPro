@@ -10,15 +10,19 @@ import { useAuth } from '@/features/authentication/AuthProvider';
 import { FileUploadButton } from '@/features/media/FileUploadButton';
 import { getSubmissionFileUrl } from '@/features/media/upload';
 import { isPending, useMyAssignments, type MyAssignment } from './queries';
+import { useClientPage, type PagerState } from '@/lib/paging';
 
 export function LearnerAssignments() {
   const { data, isLoading } = useMyAssignments();
-  if (isLoading) return <LoadingBlock />;
   const pending = (data ?? []).filter(isPending);
   const submitted = (data ?? []).filter((a) => a.submission?.status === 'submitted');
   const graded = (data ?? []).filter((a) => a.submission?.status === 'graded');
-  const table = (rows: MyAssignment[]) => (
-    <DataTable rows={rows} rowKey={(r) => r.id} caption="Assignments"
+  const pendingPage = useClientPage(pending);
+  const submittedPage = useClientPage(submitted, { param: 'spage' });
+  const gradedPage = useClientPage(graded, { param: 'gpage' });
+  if (isLoading) return <LoadingBlock />;
+  const table = ({ rows, pager }: { rows: MyAssignment[]; pager: PagerState }) => (
+    <DataTable rows={rows} pager={pager} rowKey={(r) => r.id} caption="Assignments"
       empty={<EmptyState icon={<ClipboardList className="h-7 w-7" />} title="Nothing here" />}
       columns={[
         { key: 't', header: 'Assignment', primary: true, cell: (r) => <Link to={`/learn/assignments/${r.id}`} className="font-semibold text-ink-900 hover:text-brand-700">{r.title}</Link> },
@@ -31,9 +35,9 @@ export function LearnerAssignments() {
     <div>
       <PageHeader title="Assignments" description="Submit your work, track deadlines and read your teacher's feedback." />
       <Tabs tabs={[
-        { value: 'todo', label: 'To do', count: pending.length, content: table(pending) },
-        { value: 'submitted', label: 'Submitted', count: submitted.length, content: table(submitted) },
-        { value: 'graded', label: 'Graded', count: graded.length, content: table(graded) },
+        { value: 'todo', label: 'To do', count: pending.length, content: table(pendingPage) },
+        { value: 'submitted', label: 'Submitted', count: submitted.length, content: table(submittedPage) },
+        { value: 'graded', label: 'Graded', count: graded.length, content: table(gradedPage) },
       ]} />
     </div>
   );

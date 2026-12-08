@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { BookOpen, PlayCircle } from 'lucide-react';
-import { Badge, ButtonLink, EmptyState, ErrorState, LoadingBlock, PageHeader, ProgressBar, Tabs } from '@/components/ui';
+import { Badge, ButtonLink, EmptyState, ErrorState, LoadingBlock, PageHeader, Pager, ProgressBar, Tabs } from '@/components/ui';
+import { useClientPage, type PagerState } from '@/lib/paging';
 import { CourseCover } from '@/features/courses/CourseCover';
 import { fromNow } from '@/lib/dates';
 import { pct } from '@/lib/utils';
@@ -10,19 +11,25 @@ import { useMyCourses, type MyCourse } from './queries';
 export function MyLearning() {
   const { data, isLoading, error, refetch } = useMyCourses();
   const [tab, setTab] = useState('active');
-  if (error) return <ErrorState error={error} onRetry={() => refetch()} />;
   const by = (s: string) => (data ?? []).filter((c) => c.status === s);
-  const grid = (rows: MyCourse[], empty: React.ReactNode) => rows.length ? (
-    <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">{rows.map((c) => <EnrolledCard key={c.id} e={c} />)}</div>
+  const active = useClientPage(by('active'));
+  const completed = useClientPage(by('completed'), { param: 'cpage' });
+  const dropped = useClientPage(by('dropped'), { param: 'lpage' });
+  if (error) return <ErrorState error={error} onRetry={() => refetch()} />;
+  const grid = ({ rows, pager }: { rows: MyCourse[]; pager: PagerState }, empty: React.ReactNode) => rows.length ? (
+    <>
+      <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">{rows.map((c) => <EnrolledCard key={c.id} e={c} />)}</div>
+      <Pager pager={pager} className="mt-5" label="Course pages" />
+    </>
   ) : empty;
   return (
     <div>
       <PageHeader title="My Learning" description="Every course you are enrolled in — by yourself, your teacher or your school." actions={<ButtonLink to="/learn/explore" variant="outline">Explore courses</ButtonLink>} />
       {isLoading ? <LoadingBlock /> : (
         <Tabs value={tab} onValueChange={setTab} tabs={[
-          { value: 'active', label: 'In progress', count: by('active').length, content: grid(by('active'), <EmptyState icon={<BookOpen className="h-7 w-7" />} title="No courses in progress" description="Find something you'd like to learn." action={<ButtonLink to="/learn/explore">Explore courses</ButtonLink>} />) },
-          { value: 'completed', label: 'Completed', count: by('completed').length, content: grid(by('completed'), <EmptyState title="No completed courses yet" description="Finish a course to earn your first certificate." />) },
-          { value: 'dropped', label: 'Left', count: by('dropped').length, content: grid(by('dropped'), <EmptyState title="Nothing here" description="Courses you leave appear here so you can rejoin later." />) },
+          { value: 'active', label: 'In progress', count: by('active').length, content: grid(active, <EmptyState icon={<BookOpen className="h-7 w-7" />} title="No courses in progress" description="Find something you'd like to learn." action={<ButtonLink to="/learn/explore">Explore courses</ButtonLink>} />) },
+          { value: 'completed', label: 'Completed', count: by('completed').length, content: grid(completed, <EmptyState title="No completed courses yet" description="Finish a course to earn your first certificate." />) },
+          { value: 'dropped', label: 'Left', count: by('dropped').length, content: grid(dropped, <EmptyState title="Nothing here" description="Courses you leave appear here so you can rejoin later." />) },
         ]} />
       )}
     </div>

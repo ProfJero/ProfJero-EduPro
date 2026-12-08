@@ -1,7 +1,8 @@
 import { Link, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { Award, Copy, ExternalLink, Printer } from 'lucide-react';
-import { Badge, Button, ButtonLink, EmptyState, LoadingBlock, PageHeader, useToast } from '@/components/ui';
+import { Badge, Button, ButtonLink, EmptyState, LoadingBlock, PageHeader, Pager, useToast } from '@/components/ui';
+import { useClientPage } from '@/lib/paging';
 import { supabase, unwrap } from '@/lib/supabase';
 import { fmtDate } from '@/lib/dates';
 import { useAuth } from '@/features/authentication/AuthProvider';
@@ -17,13 +18,14 @@ export function CertificatesPage() {
     queryKey: ['certificates', user?.id], enabled: Boolean(user),
     queryFn: async () => unwrap(await supabase.from('certificates').select(SELECT).eq('user_id', user!.id).order('issued_at', { ascending: false })) as unknown as Cert[],
   });
+  const paged = useClientPage(data ?? []);
   if (isLoading) return <LoadingBlock />;
   return (
     <div>
       <PageHeader title="Certificates" description="Certificates are issued automatically when you meet a course's completion requirements. Anyone can verify them online." />
       {data?.length ? (
         <div className="grid gap-5 md:grid-cols-2">
-          {data.map((c) => (
+          {paged.rows.map((c) => (
             <article key={c.id} className="card overflow-hidden">
               <div className="flex items-center gap-4 border-b-4 p-5" style={{ borderColor: c.template?.accent_color ?? '#1554D6' }}>
                 <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-sun-50 text-sun-500"><Award className="h-6 w-6" /></span>
@@ -39,7 +41,8 @@ export function CertificatesPage() {
             </article>
           ))}
         </div>
-      ) : <EmptyState icon={<Award className="h-7 w-7" />} title="No certificates yet" description="Complete a course to earn your first certificate." action={<ButtonLink to="/learn/courses">Continue learning</ButtonLink>} />}
+      ) : null}
+      {data?.length ? <Pager pager={paged.pager} label="Certificate pages" /> : <EmptyState icon={<Award className="h-7 w-7" />} title="No certificates yet" description="Complete a course to earn your first certificate." action={<ButtonLink to="/learn/courses">Continue learning</ButtonLink>} />}
     </div>
   );
 }

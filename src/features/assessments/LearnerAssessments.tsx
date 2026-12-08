@@ -10,15 +10,18 @@ import { fmtDateTime } from '@/lib/dates';
 import { errorMessage } from '@/lib/utils';
 import { allowedAttempts, myCloseAt, myWindow, useMyAssessments, ASSESSMENT_SELECT, type AssessmentRow, type MyAssessment } from './queries';
 import { PenaltyNote } from './penalties';
+import { useClientPage, type PagerState } from '@/lib/paging';
 
 export function LearnerAssessments() {
   const { data, isLoading } = useMyAssessments();
   const [tab, setTab] = useState('todo');
-  if (isLoading) return <LoadingBlock />;
   const todo = (data ?? []).filter((a) => myWindow(a) !== 'closed' && !a.best?.passed && (a.attempts.length < allowedAttempts(a) || a.open));
   const done = (data ?? []).filter((a) => !todo.includes(a));
-  const table = (rows: MyAssessment[]) => (
-    <DataTable rows={rows} rowKey={(r) => r.id} caption="Assessments"
+  const todoPage = useClientPage(todo);
+  const donePage = useClientPage(done, { param: 'dpage' });
+  if (isLoading) return <LoadingBlock />;
+  const table = ({ rows, pager }: { rows: MyAssessment[]; pager: PagerState }) => (
+    <DataTable rows={rows} pager={pager} rowKey={(r) => r.id} caption="Assessments"
       empty={<EmptyState icon={<ClipboardCheck className="h-7 w-7" />} title="Nothing here" description="Assessments from your courses and classes will appear here." />}
       columns={[
         { key: 't', header: 'Assessment', primary: true, cell: (r) => <Link to={`/learn/assessments/${r.id}`} className="font-semibold text-ink-900 hover:text-brand-700">{r.title}</Link> },
@@ -33,7 +36,7 @@ export function LearnerAssessments() {
   return (
     <div>
       <PageHeader title="Assessments" description="Quizzes, tests and exams from your courses and classes." />
-      <Tabs value={tab} onValueChange={setTab} tabs={[{ value: 'todo', label: 'To do', count: todo.length, content: table(todo) }, { value: 'done', label: 'Completed & closed', count: done.length, content: table(done) }]} />
+      <Tabs value={tab} onValueChange={setTab} tabs={[{ value: 'todo', label: 'To do', count: todo.length, content: table(todoPage) }, { value: 'done', label: 'Completed & closed', count: done.length, content: table(donePage) }]} />
     </div>
   );
 }

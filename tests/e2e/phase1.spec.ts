@@ -529,3 +529,27 @@ test('1.9c Whole-class forms on a phone: find a student, mark or score them, bac
   await actx.close();
   await db.end();
 });
+
+test('1.9d Learner lists on a phone: 25 assignments a page, the page kept in the address, Back works', async ({ browser }) => {
+  const CLASS = '00000000-0000-4000-c000-000000000010';
+  const pg = (await import('pg')).default;
+  const db = new pg.Client({ connectionString: process.env.DB_URL ?? 'postgresql://postgres:postgres@127.0.0.1:54322/postgres' });
+  await db.connect();
+  await db.query(`
+    insert into public.assignments (title, class_id, due_at, status, created_by)
+      select 'Homework ' || lpad(g::text, 2, '0'), '${CLASS}', now() + (g || ' days')::interval, 'published', '00000000-0000-4000-a000-000000000006'
+      from generate_series(1, 30) g;`);
+  const { page: s, ctx } = await asUser(browser, 'student@profjero.test');
+  await s.setViewportSize({ width: 390, height: 844 });
+  await s.goto('/learn/assignments');
+  await expect(s.getByTestId('pager-status')).toContainText('1–25 of 3');
+  await s.getByTestId('pager').getByRole('button', { name: /next/i }).click();
+  await expect(s).toHaveURL(/[?&]page=2/);
+  await expect(s.getByTestId('pager-status')).toContainText('26–');
+  await s.goBack();
+  await expect(s.getByTestId('pager-status')).toContainText('1–25');
+  expect(await s.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
+  await ctx.close();
+  await db.query(`delete from public.assignments where title like 'Homework __' and class_id = '${CLASS}'`);
+  await db.end();
+});
