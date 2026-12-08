@@ -70,6 +70,10 @@ test('the name must be typed; the course then disappears for the learner and the
   assert.equal(await seen(learner, C), false, 'learner');
   assert.equal(await seen(teacher, C), false, 'owner');
   assert.equal(await seen(mk(), C), false, 'visitor');
+  const ctx = ok(await learner.rpc('my_context'));
+  assert.equal(ctx.courses.some((e) => e.course_id === C), false, 'gone from the learner\'s start-up bundle');
+  assert.equal(ok(await learner.from('assessments').select('id').eq('id', A)).length, 0, 'its quiz closes for the learner');
+  denied(await learner.rpc('start_attempt', { p_assessment: A }), 'cannot start its quiz');
   assert.ok(await seen(admin, C), 'admin still sees it');
   await teacher.from('courses').update({ status: 'published' }).eq('id', C);
   assert.equal(ok(await teacher.from('lessons').select('id').eq('course_id', C)).length, 0, 'owner cannot read its lessons');
@@ -83,6 +87,7 @@ test('the name must be typed; the course then disappears for the learner and the
 test('restore puts it back as it was', async () => {
   ok(await admin.rpc('restore_course', { p_course: C }));
   assert.ok(await seen(learner, C) && await seen(teacher, C));
+  assert.ok(ok(await learner.rpc('my_context')).courses.some((e) => e.course_id === C), 'back on the learner\'s list');
   const { rows: [r] } = await db.query(`select status, deleted_at from public.courses where id = $1`, [C]);
   assert.deepEqual([r.status, r.deleted_at], ['published', null]);
 });
