@@ -181,3 +181,31 @@ test('switched off: penalties stay in force, teachers cannot add new ones, admin
   assert.deepEqual(await score(B), { s: 6, r: 8 });
   assert.equal(ok(await student.rpc('get_attempt', { p_attempt: B })).penalties.filter((p) => !p.undone_at).length, 2, 'the student still sees them');
 });
+
+test('before results are released the student sees the penalty and reason, but no marks; after release, both', async () => {
+  await setSwitch(true);
+  await db.query(`update public.assessments set results_visibility = 'manual', results_released = false where id = $1`, [QUIZ]);
+  await db.query(`update public.assessment_attempts set status = 'void', submitted_at = now() where assessment_id = $1 and status = 'in_progress'`, [QUIZ]);
+  await db.query(`update public.attempt_penalties set undone_at = now(), undo_reason = 'Reset for the release test' where assessment_id = $1 and undone_at is null`, [QUIZ]);
+  await db.query(`select private.refresh_result($1)`, [B]);
+  ok(await apply(teacher, B, 'deduct', REASON, [flagged], 2));
+
+  const before = ok(await student.rpc('get_attempt', { p_attempt: B }));
+  assert.equal(before.released, false);
+  assert.equal(before.result, null, 'no score, no mark before the penalty');
+  assert.ok(before.questions.every((q) => q.awarded_marks === undefined), 'no marks per question');
+  const pen = before.penalties.filter((p) => !p.undone_at);
+  assert.equal(pen.length, 1); assert.equal(pen[0].reason, REASON); assert.equal(pen[0].text, '2 marks deducted');
+  assert.equal(ok(await student.from('assessment_results').select('score, raw_score').eq('attempt_id', B)).length, 0, 'the results row is not readable');
+  const work = ok(await student.rpc('learner_work')).assessments.find((x) => x.id === QUIZ);
+  assert.equal(work.best, null, 'no best score in the work list');
+  assert.equal(work.attempts.find((t) => t.id === B).penalties[0].reason, REASON, 'the penalty and reason are in the attempts list');
+  const { rows: [nt] } = await db.query(`select body from public.notifications where user_id = $1 and type = 'penalty' order by created_at desc limit 1`, [STUDENT]);
+  assert.doesNotMatch(nt.body, /\d+\s*\/\s*\d+|%/, 'the notification has no score');
+
+  ok(await teacher.rpc('release_results', { p_assessment: QUIZ }));
+  const after = ok(await student.rpc('get_attempt', { p_attempt: B }));
+  assert.equal(after.released, true);
+  assert.deepEqual([Number(after.result.score), Number(after.result.raw_score)], [6, 8], 'released: score and the mark before the penalty');
+  await db.query(`update public.assessments set results_visibility = 'immediate' where id = $1`, [QUIZ]);
+});
