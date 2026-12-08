@@ -7,6 +7,7 @@ import { supabase, unwrap } from '@/lib/supabase';
 import { fmtDateTime, isoToLocalInput, localInputToIso } from '@/lib/dates';
 import { downloadCsv, errorMessage } from '@/lib/utils';
 import { BankQuestionPicker, qtypeLabel } from './QuestionBanks';
+import { LiveMonitor } from './LiveMonitor';
 import { CloseAttemptDialog, GrantChip, GrantDialog, GrantLog, IntegrityNote, useGrants, type Learner } from './ExtraAttempts';
 import { useFeature } from '@/lib/features';
 import { effectiveIntegrity, IntegrityFields, useIntegrityDefaults, type IntegritySettings } from './integrity';
@@ -18,7 +19,7 @@ type A = {
   id: string; title: string; instructions: string; kind: string; course_id: string | null; class_id: string | null; opens_at: string | null; closes_at: string | null;
   duration_minutes: number | null; pass_mark_pct: number; max_attempts: number; shuffle_questions: boolean; shuffle_options: boolean;
   results_visibility: 'immediate' | 'after_close' | 'manual'; show_correct_answers: boolean; results_released: boolean; status: 'draft' | 'in_review' | 'published' | 'unpublished' | 'archived';
-  integrity?: Partial<IntegritySettings>; questions_per_page?: number;
+  integrity?: Partial<IntegritySettings>; questions_per_page?: number; alert_teachers?: boolean;
 };
 type AQ = { question_id: string; position: number; marks_override: number | null; question: { prompt: string; type: string; marks: number } | null };
 
@@ -32,6 +33,7 @@ export function AssessmentBuilder() {
   const [form, setForm] = useState<A | null>(null);
   const integ = useFeature('quiz_integrity');
   const pages = useFeature('quiz_pages');
+  const live = useFeature('live_monitor');
   const integDefaults = useIntegrityDefaults();
   const tools = useFeature('teacher_tools');
   const [copying, setCopying] = useState(false);
@@ -127,12 +129,15 @@ export function AssessmentBuilder() {
                   <button type="button" className="text-sm font-semibold text-brand-700" onClick={() => f('integrity', form.integrity?.pool_size ? { pool_size: form.integrity.pool_size } : {})}>Use the platform defaults</button></div>
                 <IntegrityFields preview={integ.preview} questionCount={qs.length} allowed={integDefaults.allowed_delivery} value={effectiveIntegrity(integDefaults, form.integrity)}
                   onChange={(v) => f('integrity', v)} />
+                <Checkbox label="Alert me" description="An in-app and phone notification to you and the class’s other teachers when a student goes over the leave limit or their quiz is submitted automatically. At most one per student every 10 minutes."
+                  checked={form.alert_teachers ?? true} onChange={(e) => f('alert_teachers', e.target.checked)} data-testid="alert-teachers" />
               </section>
             ) : <Alert tone="info">ProfJero Edu does not provide exam proctoring. Timers and attempt limits are enforced by the server.</Alert>}
             <Button onClick={saveSettings}>Save settings</Button>
           </CardBody></Card>
         ) },
         { value: 'results', label: 'Results & marking', content: <Results assessment={a} onReleased={refresh} /> },
+        ...(live.visible ? [{ value: 'live', label: live.preview ? 'Live (preview)' : 'Live', content: <LiveMonitor assessment={a} /> }] : []),
       ]} />
     </div>
   );

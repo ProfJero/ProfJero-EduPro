@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
-import { AtSign, Award, Bell, CalendarClock, CheckCheck, ClipboardList, CornerDownRight, HelpCircle, LifeBuoy, Megaphone, MessageCircle, MessageSquareHeart, MessagesSquare, Presentation, ThumbsUp, UsersRound, Video, type LucideIcon } from 'lucide-react';
+import { AtSign, Award, Bell, CalendarClock, CheckCheck, ClipboardList, CornerDownRight, HelpCircle, LifeBuoy, Megaphone, MessageCircle, MessageSquareHeart, MessagesSquare, Presentation, ThumbsUp, UsersRound, Video, type LucideIcon, ShieldAlert } from 'lucide-react';
 import { Button, EmptyState, LoadingBlock, PageHeader, useToast } from '@/components/ui';
 import { supabase, unwrap } from '@/lib/supabase';
 import { fromNow } from '@/lib/dates';
@@ -18,6 +18,7 @@ const ICONS: Record<string, [LucideIcon, string]> = {
   group: [UsersRound, 'bg-growth-50 text-growth-700'], live_class: [Video, 'bg-red-50 text-red-700'], live_class_soon: [Video, 'bg-red-50 text-red-700'],
   schedule: [CalendarClock, 'bg-violet-50 text-violet-700'], reminder: [CalendarClock, 'bg-violet-50 text-violet-700'], announcement: [Megaphone, 'bg-sun-50 text-sun-700'],
   support_reply: [LifeBuoy, 'bg-teal-50 text-teal-700'], support_new: [LifeBuoy, 'bg-teal-50 text-teal-700'], certificate_issued: [Award, 'bg-sun-50 text-sun-700'], badge: [Award, 'bg-sun-50 text-sun-700'],
+  integrity_alert: [ShieldAlert, 'bg-red-50 text-red-700'],
 };
 /** Where a notification should take you — straight to the message when there is one. */
 export function notificationHref(n: { link: string | null; data?: Record<string, unknown> | null }) {

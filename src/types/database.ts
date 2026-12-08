@@ -231,14 +231,14 @@ isOneToOne: false
                   ]
                 },"assessment_attempts": {
                   Row: {
-                    "assessment_id": string,"attempt_no": number,"auto_reason": string | null,"auto_submitted": boolean,"closed_by": string | null,"current_q": number,"deadline_at": string | null,"id": string,"integrity": Json | null,"last_answer_at": string | null,"not_counted": boolean,"not_counted_result": Json | null,"offline_credit_seconds": number,"question_order": (string)[],"started_at": string,"status": string,"submitted_at": string | null,"user_id": string
+                    "alerted_at": string | null,"assessment_id": string,"attempt_no": number,"auto_reason": string | null,"auto_submitted": boolean,"closed_by": string | null,"current_q": number,"deadline_at": string | null,"id": string,"integrity": Json | null,"last_answer_at": string | null,"last_seen_at": string | null,"not_counted": boolean,"not_counted_result": Json | null,"offline_credit_seconds": number,"question_order": (string)[],"started_at": string,"status": string,"submitted_at": string | null,"user_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "assessment_id": string,"attempt_no": number,"auto_reason"?: string | null,"auto_submitted"?: boolean,"closed_by"?: string | null,"current_q"?: number,"deadline_at"?: string | null,"id"?: string,"integrity"?: Json | null,"last_answer_at"?: string | null,"not_counted"?: boolean,"not_counted_result"?: Json | null,"offline_credit_seconds"?: number,"question_order"?: (string)[],"started_at"?: string,"status"?: string,"submitted_at"?: string | null,"user_id": string
+                    "alerted_at"?: string | null,"assessment_id": string,"attempt_no": number,"auto_reason"?: string | null,"auto_submitted"?: boolean,"closed_by"?: string | null,"current_q"?: number,"deadline_at"?: string | null,"id"?: string,"integrity"?: Json | null,"last_answer_at"?: string | null,"last_seen_at"?: string | null,"not_counted"?: boolean,"not_counted_result"?: Json | null,"offline_credit_seconds"?: number,"question_order"?: (string)[],"started_at"?: string,"status"?: string,"submitted_at"?: string | null,"user_id": string
                   }
                   Update: {
-                    "assessment_id"?: string,"attempt_no"?: number,"auto_reason"?: string | null,"auto_submitted"?: boolean,"closed_by"?: string | null,"current_q"?: number,"deadline_at"?: string | null,"id"?: string,"integrity"?: Json | null,"last_answer_at"?: string | null,"not_counted"?: boolean,"not_counted_result"?: Json | null,"offline_credit_seconds"?: number,"question_order"?: (string)[],"started_at"?: string,"status"?: string,"submitted_at"?: string | null,"user_id"?: string
+                    "alerted_at"?: string | null,"assessment_id"?: string,"attempt_no"?: number,"auto_reason"?: string | null,"auto_submitted"?: boolean,"closed_by"?: string | null,"current_q"?: number,"deadline_at"?: string | null,"id"?: string,"integrity"?: Json | null,"last_answer_at"?: string | null,"last_seen_at"?: string | null,"not_counted"?: boolean,"not_counted_result"?: Json | null,"offline_credit_seconds"?: number,"question_order"?: (string)[],"started_at"?: string,"status"?: string,"submitted_at"?: string | null,"user_id"?: string
                   }
                   Relationships: [
                     {
@@ -303,14 +303,14 @@ isOneToOne: true
                   ]
                 },"assessments": {
                   Row: {
-                    "class_id": string | null,"closes_at": string | null,"course_id": string | null,"created_at": string,"created_by": string,"duration_minutes": number | null,"id": string,"instructions": string,"integrity": NonNullable<Json>,"kind": string,"max_attempts": number,"opens_at": string | null,"pass_mark_pct": number,"questions_per_page": number,"results_released": boolean,"results_visibility": Database["public"]['Enums']["results_visibility"],"show_correct_answers": boolean,"shuffle_options": boolean,"shuffle_questions": boolean,"status": Database["public"]['Enums']["content_status"],"title": string,"updated_at": string,"weight": number
+                    "alert_teachers": boolean,"class_id": string | null,"closes_at": string | null,"course_id": string | null,"created_at": string,"created_by": string,"duration_minutes": number | null,"id": string,"instructions": string,"integrity": NonNullable<Json>,"kind": string,"max_attempts": number,"opens_at": string | null,"pass_mark_pct": number,"questions_per_page": number,"results_released": boolean,"results_visibility": Database["public"]['Enums']["results_visibility"],"show_correct_answers": boolean,"shuffle_options": boolean,"shuffle_questions": boolean,"status": Database["public"]['Enums']["content_status"],"title": string,"updated_at": string,"weight": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "class_id"?: string | null,"closes_at"?: string | null,"course_id"?: string | null,"created_at"?: string,"created_by": string,"duration_minutes"?: number | null,"id"?: string,"instructions"?: string,"integrity"?: NonNullable<Json>,"kind"?: string,"max_attempts"?: number,"opens_at"?: string | null,"pass_mark_pct"?: number,"questions_per_page"?: number,"results_released"?: boolean,"results_visibility"?: Database["public"]['Enums']["results_visibility"],"show_correct_answers"?: boolean,"shuffle_options"?: boolean,"shuffle_questions"?: boolean,"status"?: Database["public"]['Enums']["content_status"],"title": string,"updated_at"?: string,"weight"?: number
+                    "alert_teachers"?: boolean,"class_id"?: string | null,"closes_at"?: string | null,"course_id"?: string | null,"created_at"?: string,"created_by": string,"duration_minutes"?: number | null,"id"?: string,"instructions"?: string,"integrity"?: NonNullable<Json>,"kind"?: string,"max_attempts"?: number,"opens_at"?: string | null,"pass_mark_pct"?: number,"questions_per_page"?: number,"results_released"?: boolean,"results_visibility"?: Database["public"]['Enums']["results_visibility"],"show_correct_answers"?: boolean,"shuffle_options"?: boolean,"shuffle_questions"?: boolean,"status"?: Database["public"]['Enums']["content_status"],"title": string,"updated_at"?: string,"weight"?: number
                   }
                   Update: {
-                    "class_id"?: string | null,"closes_at"?: string | null,"course_id"?: string | null,"created_at"?: string,"created_by"?: string,"duration_minutes"?: number | null,"id"?: string,"instructions"?: string,"integrity"?: NonNullable<Json>,"kind"?: string,"max_attempts"?: number,"opens_at"?: string | null,"pass_mark_pct"?: number,"questions_per_page"?: number,"results_released"?: boolean,"results_visibility"?: Database["public"]['Enums']["results_visibility"],"show_correct_answers"?: boolean,"shuffle_options"?: boolean,"shuffle_questions"?: boolean,"status"?: Database["public"]['Enums']["content_status"],"title"?: string,"updated_at"?: string,"weight"?: number
+                    "alert_teachers"?: boolean,"class_id"?: string | null,"closes_at"?: string | null,"course_id"?: string | null,"created_at"?: string,"created_by"?: string,"duration_minutes"?: number | null,"id"?: string,"instructions"?: string,"integrity"?: NonNullable<Json>,"kind"?: string,"max_attempts"?: number,"opens_at"?: string | null,"pass_mark_pct"?: number,"questions_per_page"?: number,"results_released"?: boolean,"results_visibility"?: Database["public"]['Enums']["results_visibility"],"show_correct_answers"?: boolean,"shuffle_options"?: boolean,"shuffle_questions"?: boolean,"status"?: Database["public"]['Enums']["content_status"],"title"?: string,"updated_at"?: string,"weight"?: number
                   }
                   Relationships: [
                     {
@@ -2420,6 +2420,9 @@ isOneToOne: false
                            },
 "learner_work":
 { Args: Record<PropertyKey, never>; Returns: Json
+                           },
+"live_monitor":
+{ Args: { "p_assessment": string }; Returns: Json
                            },
 "mark_all_notifications_read":
 { Args: Record<PropertyKey, never>; Returns: number

@@ -871,3 +871,73 @@ test('1.8e Quiz pages: pages, question panel on a phone, Mark for review kept on
   await db.end();
   await sc.close(); await tc.close();
 });
+
+test('1.8c Live monitor and alerts: the teacher sees progress live, it stops while hidden, and an alert arrives', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const QUIZ = '00000000-0000-4000-e184-000000000001'; const BANK = '00000000-0000-4000-e184-000000000002';
+  const Q = [1, 2, 3].map((n) => `00000000-0000-4000-e184-00000000001${n}`);
+  const pg = (await import('pg')).default;
+  const db = new pg.Client({ connectionString: process.env.DB_URL ?? 'postgresql://postgres:postgres@127.0.0.1:54322/postgres' });
+  await db.connect();
+  await db.query(`insert into public.question_banks (id, title, owner_id) values ($1, 'E2E live', '00000000-0000-4000-a000-000000000006')`, [BANK]);
+  for (let k = 0; k < 3; k++) await db.query(`insert into public.questions (id, bank_id, type, prompt, marks) values ($1, $2, 'short_answer', $3, 1)`, [Q[k], BANK, `Live question ${k + 1}`]);
+  await db.query(`insert into public.assessments (id, title, class_id, status, max_attempts, duration_minutes, closes_at, results_visibility, created_by, integrity)
+    values ($1, 'Live quiz (E2E)', '00000000-0000-4000-c000-000000000010', 'published', 1, 30, now() + interval '1 day', 'manual', '00000000-0000-4000-a000-000000000006', '{"leave_limit": 1, "on_limit": "warn"}')`, [QUIZ]);
+  for (let k = 0; k < 3; k++) await db.query(`insert into public.assessment_questions (assessment_id, question_id, position) values ($1, $2, $3)`, [QUIZ, Q[k], k]);
+  await db.query(`update public.platform_settings set value = 'true' where key in ('features.live_monitor', 'features.quiz_integrity')`);
+  await db.query(`update public.platform_settings set value = '{"interval_seconds": 15}' where key = 'limits.live_monitor'`);
+  await db.query(`update public.platform_settings set value = '{"enabled": true}' where key = 'limits.integrity_alerts'`);
+
+  // The teacher opens the Live tab before the student starts.
+  const { page: t, ctx: tc } = await asUser(browser, 'schoolteacher@profjero.test');
+  let calls = 0;
+  t.on('request', (r) => { if (r.url().includes('/rpc/live_monitor')) calls++; });
+  await t.goto(`/teach/assessments/${QUIZ}?tab=live`);
+  const row = t.getByTestId('live-row').filter({ hasText: 'Kofi Appiah' });
+  await expect(row).toContainText('Not started');
+  await expect(t.getByText('Live · updates every 15 s')).toBeVisible();
+
+  // The student starts on a phone and answers.
+  const sc = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const s = await sc.newPage();
+  const { login } = await import('./helpers');
+  await login(s, 'student@profjero.test');
+  await s.goto(`/learn/assessments/${QUIZ}`);
+  await s.getByRole('button', { name: 'Start assessment' }).click();
+  await expect(s).toHaveURL(/\/learn\/assessments\/attempt\//);
+  const attemptId = s.url().split('/').pop()!;
+  await s.getByPlaceholder('Type your answer').fill('one');
+  await s.getByRole('button', { name: 'Next' }).click();
+  // Leaves twice for 10 s (limit 1): over the limit.
+  for (let k = 0; k < 2; k++) {
+    await s.evaluate(() => { Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true }); document.dispatchEvent(new Event('visibilitychange')); });
+    await s.evaluate((id) => { const key = `pje:left:${id}`; const v = JSON.parse(localStorage.getItem(key)!); v.at -= 10_000; localStorage.setItem(key, JSON.stringify(v)); }, attemptId);
+    await s.evaluate(() => { Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true }); document.dispatchEvent(new Event('visibilitychange')); });
+    await s.getByTestId('back-to-quiz').click();
+  }
+  await expect.poll(async () => (await db.query(`select count(*)::int n from public.notifications where type = 'integrity_alert' and data->>'attempt_id' = $1`, [attemptId])).rows[0].n, { timeout: 15_000 }).toBe(1);
+
+  // The teacher's view updates by itself.
+  await expect(row).toContainText('Answering', { timeout: 25_000 });
+  await expect(row).toContainText('1 of 3 answered');
+  await expect(row).toContainText('2 flags · over the limit');
+  await expect(row).toContainText(/\d+:\d\d left/);
+
+  // Hidden page: no requests. Visible again: it catches up at once.
+  await t.evaluate(() => { Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true }); document.dispatchEvent(new Event('visibilitychange')); });
+  await expect(t.getByText('Paused while this page is hidden')).toBeVisible();
+  const before = calls;
+  await t.waitForTimeout(17_000);
+  expect(calls).toBe(before);
+  await t.evaluate(() => { Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true }); document.dispatchEvent(new Event('visibilitychange')); });
+  await expect.poll(() => calls, { timeout: 5_000 }).toBeGreaterThan(before);
+
+  // The alert, in the teacher's notifications.
+  await t.goto('/notifications');
+  await expect(t.getByText('Kofi Appiah left the quiz 2 times (limit 1)')).toBeVisible();
+
+  await db.query(`update public.platform_settings set value = 'false' where key in ('features.live_monitor', 'features.quiz_integrity')`);
+  await db.query(`update public.platform_settings set value = '{}' where key in ('limits.live_monitor', 'limits.integrity_alerts')`);
+  await db.end();
+  await sc.close(); await tc.close();
+});

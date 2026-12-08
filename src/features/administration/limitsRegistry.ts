@@ -73,4 +73,17 @@ export const LIMIT_FEATURES: LimitFeature[] = [
     offNote: 'Teachers see “Question import is switched off for now.” Adding questions one by one still works.',
     defaults: { enabled: true, max_rows: 200 },
     fields: [{ key: 'max_rows', label: 'Questions per import', unit: 'questions', min: 1, max: 1000, hint: 'A larger school file can be split into parts.' }] },
+  { id: 'live_monitor', name: 'Live monitor (teachers)', costs: 'Supabase requests and log lines while a teacher watches',
+    why: 'While a teacher has the Live tab open, it asks for an update every few seconds. Longer gaps mean fewer requests.',
+    offNote: 'The Live tab says the monitor is switched off; quizzes and results are not affected.',
+    defaults: { enabled: true, interval_seconds: 20, pause_minutes: 60 },
+    fields: [
+      { key: 'interval_seconds', label: 'Seconds between updates', unit: 'seconds', min: 15, max: 300, hint: 'Never less than 15, whatever is set here.' },
+      { key: 'pause_minutes', label: 'Pause after no tap for', unit: 'minutes', min: 5, max: 600, hint: 'The teacher taps “Yes, keep watching” to continue.' },
+    ] },
+  { id: 'integrity_alerts', name: 'Quiz integrity alerts to teachers', costs: 'Phone notifications (Cloudflare Worker requests) and notification rows',
+    why: 'When a student goes over the leave limit or a quiz is submitted automatically, the class’s teachers get an in-app and phone alert.',
+    offNote: 'No alerts; teachers still see every flag on Results and the Live tab.',
+    defaults: { enabled: false, minutes_between: 10 },
+    fields: [{ key: 'minutes_between', label: 'At most one alert per student per assessment every', unit: 'minutes', min: 1, max: 240, hint: 'An automatic submission is always sent.' }] },
 ];
