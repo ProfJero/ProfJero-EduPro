@@ -53,3 +53,53 @@ test('1.5 Computing Lab: hidden until switched on, then usable — and offline a
   await expect(o.getByText(/Computing Lab switched off/)).toBeVisible();
   await lc.close(); await oc.close();
 });
+
+test('1.1 Grade history: switched on by the owner, then the learner pages through results and filters by course', async ({ browser }) => {
+  // 22 released quiz results for the learner across two courses (written straight to the local database).
+  const pg = (await import('pg')).default;
+  const db = new pg.Client({ connectionString: process.env.DB_URL ?? 'postgresql://postgres:postgres@127.0.0.1:54322/postgres' });
+  await db.connect();
+  await db.query(`
+    with a as (
+      insert into public.assessments (title, course_id, status, results_visibility, created_by)
+      select 'History check ' || lpad(i::text, 2, '0'), case when i % 2 = 0 then '00000000-0000-4000-d000-000000000001'::uuid else '00000000-0000-4000-d000-000000000002'::uuid end,
+             'published', 'immediate', '00000000-0000-4000-a000-000000000002'
+      from generate_series(1, 22) i returning id, title),
+    t as (
+      insert into public.assessment_attempts (assessment_id, user_id, attempt_no, status, submitted_at)
+      select id, '00000000-0000-4000-a000-000000000003', 1, 'graded', now() - (substring(title from '\\d+$')::int || ' days')::interval from a returning id, assessment_id, submitted_at)
+    insert into public.assessment_results (attempt_id, assessment_id, user_id, score, max_score, percentage, passed, graded_at)
+    select t.id, t.assessment_id, '00000000-0000-4000-a000-000000000003', 20, 30, 66.67, true, t.submitted_at from t`);
+  await db.end();
+
+  const { page: l, ctx: lc } = await asUser(browser, 'learner@profjero.test');
+  await l.goto('/learn/grades');
+  await expect(l.getByRole('heading', { name: 'My grades' })).toBeVisible();
+  await expect(l.getByRole('link', { name: 'Grade history' })).toHaveCount(0);
+  await l.goto('/learn/grades/history');
+  await expect(l.getByText('Grade history — coming soon')).toBeVisible();
+
+  const { page: o, ctx: oc } = await asUser(browser, 'owner@profjero.test');
+  await o.goto('/admin/limits');
+  await expect(o.getByTestId('feature-grade_history')).toBeEnabled();
+  await o.getByLabel('Grade history on or off').click();
+  await expect(o.getByTestId('feature-grade_history')).toBeChecked();
+
+  await l.goto('/learn/grades');
+  await l.reload();
+  await l.getByRole('link', { name: 'Grade history' }).click();
+  await expect(l.getByTestId('history-chart')).toBeVisible();
+  const items = l.getByTestId('history-list').locator('li');
+  await expect(items).toHaveCount(20);
+  await expect(items.first()).toContainText('History check 01'); // newest first
+  await l.getByRole('button', { name: 'Show 20 more' }).click();
+  await expect(items).toHaveCount(22);
+  await expect(l.getByRole('button', { name: 'Show 20 more' })).toHaveCount(0);
+  await l.getByRole('button', { name: 'Python Foundations' }).click();
+  await expect(items).toHaveCount(11);
+  await expect(items.first()).toContainText('History check 02');
+
+  await o.getByLabel('Grade history on or off').click();
+  await expect(o.getByTestId('feature-grade_history')).not.toBeChecked();
+  await lc.close(); await oc.close();
+});

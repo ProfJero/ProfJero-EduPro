@@ -131,6 +131,7 @@ const AdminSettings = L(() => import('@/features/administration/AdminSettings'),
 const JoinClass = L(() => import('@/features/classroom/JoinClass'), 'JoinClassPage');
 const CalendarPage = L(() => import('@/features/calendar/CalendarPage'), 'CalendarPage');
 const MyGrades = L(() => import('@/features/analytics/MyGrades'), 'MyGrades');
+const GradeHistory = L(() => import('@/features/analytics/GradeHistory'), 'GradeHistory');
 const Gradebook = L(() => import('@/features/analytics/Gradebook'), 'GradebookPage');
 const ConnectHub = L(() => import('@/features/connect/ConnectHub'), 'ConnectHub');
 const GroupRoom = L(() => import('@/features/connect/GroupRoom'), 'GroupRoom');
@@ -256,6 +257,7 @@ export function App() {
                     <Route path="progress" element={<Progress />} />
                     <Route path="certificates" element={<Certificates />} />
                     <Route path="grades" element={<MyGrades />} />
+                    <Route path="grades/history" element={<GradeHistory />} />
                   </Route>
 
                   <Route path="teach" element={<RequireWorkspace kind="teacher"><OutletPassthrough /></RequireWorkspace>}>

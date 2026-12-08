@@ -87,7 +87,7 @@ API gateway logs are 92% of log volume (about 7,300 requests a day). Target: und
 
 ## Phase 1 – Quick wins from student feedback (about 2 weeks)
 
-Phase 1 delivers six features students asked for in the 28 November survey, each cheap on the free tier because it stores only text or links.
+Phase 1 delivers six features students asked for in the 28 November survey, plus extra attempts for students who lost one to a technical problem (1.7), each cheap on the free tier because it stores only text or links.
 
 ### 1.1 Grade history
 - New learner page `/learn/grades/history`: every released result with date, assessment, score, percentage and class average, newest first.
@@ -120,6 +120,23 @@ Pure front-end tools under `/lab`, no database writes, so zero free-tier cost.
 - Bulk import questions into a bank from a CSV file (template provided): type, question, options, correct answer, marks, explanation. Validate every row before inserting; show the errors.
 - Duplicate an assessment to another class.
 - Results export to CSV for the gradebook.
+
+### 1.7 Extra attempts for individual students
+A teacher can give one student another attempt when a technical problem cost them theirs. In the CPU quiz, about 10 attempts were stuck at "In progress" and several students scored 0/30, which points to lost attempts rather than lost knowledge. Built after 1.1, before the rest of Phase 1.
+- On an assessment's "Results & marking" tab, each student row gets a **Give another attempt** button. It opens a small form:
+  - number of extra attempts (1 to 3, default 1);
+  - optional new deadline for that student only, if the assessment has already closed;
+  - optional extra time for that student, for timed tests and exams;
+  - a required reason (for example "Network dropped during quiz"), max 200 characters;
+  - a tick box: **Don't count the broken attempt**. The interrupted attempt is kept for the record but excluded from the score and from "best attempt".
+- Select several students and grant attempts to all of them at once, for example when the whole class lost connection during a live test.
+- Table `attempt_grants` (assessment_id, learner_id, extra_attempts, new_close_at, extra_minutes, reason, granted_by, created_at). Allowed attempts = the assessment's attempts + that student's grants. Checked on the server when an attempt starts, so it cannot be bypassed from a phone.
+- A stuck "In progress" attempt can be closed by the teacher: **Close this attempt** submits it with the answers saved so far, or voids it.
+- The student gets an in-app notification: "Your teacher gave you another attempt at <assessment>", with the new deadline if one was set.
+- Every grant is shown on the student's row ("+1 attempt, 8 Dec, Network dropped") and in a log on the assessment, so you can see who gave what and why.
+- RLS: only teachers of that class (and admins) can create grants. A learner can read only their own grants. DB tests cover learner, teacher, another class's teacher, and admin.
+- Behind a feature switch (`features.extra_attempts`), staging first, released with the Phase 1 batch.
+- Free-tier cost: a few rows per grant; no extra requests on normal page loads.
 
 ## Phase 2 – Engagement (about 3 weeks)
 

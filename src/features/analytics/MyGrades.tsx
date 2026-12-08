@@ -1,12 +1,14 @@
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { GraduationCap } from 'lucide-react';
+import { GraduationCap, History } from 'lucide-react';
+import { useFeature } from '@/lib/features';
 import { Badge, Card, CardBody, EmptyState, ErrorState, LoadingBlock, PageHeader, ProgressRing } from '@/components/ui';
 import { supabase, unwrap } from '@/lib/supabase';
 import { fmtDate } from '@/lib/dates';
 import { cn } from '@/lib/utils';
 
 export function MyGrades() {
+  const history = useFeature('grade_history');
   const q = useQuery({ queryKey: ['my-grades'], queryFn: async () => unwrap(await supabase.rpc('my_grades')) });
   if (q.isLoading) return <LoadingBlock />;
   if (q.error) return <ErrorState error={q.error} onRetry={() => q.refetch()} />;
@@ -15,7 +17,7 @@ export function MyGrades() {
   rows.forEach((r) => byCtx.set(r.context ?? 'Other', [...(byCtx.get(r.context ?? 'Other') ?? []), r]));
   return (
     <div className="space-y-6">
-      <PageHeader title="My grades" description="Every marked assessment and assignment in one place." />
+      <PageHeader title="My grades" description="Every marked assessment and assignment in one place." actions={history.visible ? <Link to="/learn/grades/history" className="inline-flex items-center gap-1.5 rounded-xl border border-ink-200 bg-surface px-3.5 py-2 text-sm font-semibold text-ink-800 hover:border-brand-300"><History className="h-4 w-4" />Grade history</Link> : undefined} />
       {!rows.length ? <EmptyState icon={<GraduationCap className="h-8 w-8" />} title="No grades yet" description="When your teachers mark your work, results appear here." /> : (
         [...byCtx.entries()].map(([ctx, list]) => {
           const avg = Math.round(list.reduce((a, r) => a + Number(r.pct ?? 0), 0) / list.length);
