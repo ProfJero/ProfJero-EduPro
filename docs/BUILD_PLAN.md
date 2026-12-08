@@ -402,4 +402,4 @@ Start with prompt 0 once, then run one prompt per task (for example "Phase 1, ta
 - The course goes to a bin: archived and hidden from learners, its teachers and visitors at once (RLS, `is_enrolled`, `my_context`). Its lessons, quizzes and assignments close.
 - Admin › Courses › "Deleted (bin)": Restore (back to its earlier status) or Delete now. The nightly `pje-usage-cleanup` job removes courses binned more than 30 days ago (even if the switch is later turned off).
 - Certificates survive deletion (`course_id` set to null); verification still works.
-- Migrations 20261208001800 and 001900; tests `tests/db/zz_phase1_course_bin.test.mjs` and the "Course bin" browser test.
+- Migrations 20261208001800, 001900 and 002000 (class pages); tests `tests/db/zz_phase1_course_bin.test.mjs` and the "Course bin" browser test.

@@ -19,7 +19,8 @@ const C = '00000000-0000-4000-cb00-000000000001'; const C2 = '00000000-0000-4000
 const M = '00000000-0000-4000-cb00-000000000011'; const L = '00000000-0000-4000-cb00-000000000021';
 const A = '00000000-0000-4000-cb00-000000000031';
 const TITLE = 'Bin Test Course';
-let db, admin, teacher, learner;
+const CLASS = '00000000-0000-4000-c000-000000000010';
+let db, admin, teacher, learner, classTeacher;
 
 before(async () => {
   db = new pg.Client({ connectionString: DB_URL }); await db.connect();
@@ -27,6 +28,7 @@ before(async () => {
     await db.query(`insert into public.courses (id, slug, title, visibility, enrolment_method, status, owner_id, published_at)
                     values ($1, $2, $3, 'public', 'open', 'published', $4, now())`, [id, slug, title, TEACHER]);
   }
+  await db.query(`insert into public.class_courses (class_id, course_id) values ($1, $2)`, [CLASS, C]);
   await db.query(`insert into public.course_modules (id, course_id, title) values ($1, $2, 'M')`, [M, C]);
   await db.query(`insert into public.lessons (id, course_id, module_id, title, status) values ($1, $2, $3, 'L', 'published')`, [L, C, M]);
   await db.query(`insert into public.course_enrolments (course_id, user_id) values ($1, $2)`, [C, LEARNER]);
@@ -34,7 +36,7 @@ before(async () => {
   await db.query(`insert into public.assessment_attempts (assessment_id, user_id, attempt_no, status, submitted_at) values ($1, $2, 1, 'submitted', now())`, [A, LEARNER]);
   await db.query(`insert into public.certificates (serial, user_id, course_id, learner_name, course_title, issuer_name, completed_on)
                   values ('BINTEST-0001', $1, $2, 'Ama Learner', $3, 'ProfJero', current_date)`, [LEARNER, C, TITLE]);
-  [admin, teacher, learner] = await Promise.all(['owner@profjero.test', 'teacher@profjero.test', 'learner@profjero.test'].map(as));
+  [admin, teacher, learner, classTeacher] = await Promise.all(['owner@profjero.test', 'teacher@profjero.test', 'learner@profjero.test', 'schoolteacher@profjero.test'].map(as));
 });
 after(async () => {
   await db.query(`update public.platform_settings set value = 'false' where key = 'features.course_delete'`);
@@ -59,7 +61,7 @@ test('only a platform admin can see the impact, delete, restore, purge or list t
     denied(await c.rpc('deleted_courses'));
   }
   const imp = ok(await admin.rpc('course_delete_impact', { p_course: C }));
-  assert.deepEqual([imp.students, imp.lessons, imp.assessments, imp.attempts, imp.certificates], [1, 1, 1, 1, 1]);
+  assert.deepEqual([imp.students, imp.lessons, imp.assessments, imp.attempts, imp.certificates, imp.classes], [2, 1, 1, 1, 1, 1], 'the class link enrols its student too');
   denied(await admin.rpc('purge_course', { p_course: C }), 'Delete now only works on a course in the bin');
 });
 
@@ -74,6 +76,7 @@ test('the name must be typed; the course then disappears for the learner and the
   assert.equal(ctx.courses.some((e) => e.course_id === C), false, 'gone from the learner\'s start-up bundle');
   assert.equal(ok(await learner.from('assessments').select('id').eq('id', A)).length, 0, 'its quiz closes for the learner');
   denied(await learner.rpc('start_attempt', { p_assessment: A }), 'cannot start its quiz');
+  assert.equal(ok(await classTeacher.rpc('class_learning', { p_class: CLASS })).some((r) => r.course_id === C), false, 'gone from the class page');
   assert.ok(await seen(admin, C), 'admin still sees it');
   await teacher.from('courses').update({ status: 'published' }).eq('id', C);
   assert.equal(ok(await teacher.from('lessons').select('id').eq('course_id', C)).length, 0, 'owner cannot read its lessons');
@@ -88,6 +91,7 @@ test('restore puts it back as it was', async () => {
   ok(await admin.rpc('restore_course', { p_course: C }));
   assert.ok(await seen(learner, C) && await seen(teacher, C));
   assert.ok(ok(await learner.rpc('my_context')).courses.some((e) => e.course_id === C), 'back on the learner\'s list');
+  assert.ok(ok(await classTeacher.rpc('class_learning', { p_class: CLASS })).some((r) => r.course_id === C), 'back on the class page');
   const { rows: [r] } = await db.query(`select status, deleted_at from public.courses where id = $1`, [C]);
   assert.deepEqual([r.status, r.deleted_at], ['published', null]);
 });
