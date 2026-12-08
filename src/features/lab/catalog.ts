@@ -1,5 +1,5 @@
 export type LabKind = 'code' | 'science' | 'math' | 'computing';
-export type LabTool = { id: string; lab: LabKind; name: string; description: string; subject: string; level: string };
+export type LabTool = { id: string; lab: LabKind; name: string; shortName?: string; description: string; subject: string; level: string };
 
 export const LAB_TOOLS: LabTool[] = [
   { id: 'python', lab: 'code', name: 'Python', description: 'Run Python 3 in your browser — works offline once loaded.', subject: 'Computing', level: 'JHS–University' },
@@ -29,7 +29,7 @@ export const LAB_TOOLS: LabTool[] = [
   { id: 'elements', lab: 'science', name: 'Periodic Table Explorer', description: 'The first 20 elements with electron shells.', subject: 'Chemistry', level: 'JHS–SHS' },
   { id: 'buoyancy', lab: 'science', name: 'Density & Floating', description: 'Will it float? Compare densities of materials.', subject: 'Science', level: 'JHS' },
   { id: 'logic-gates', lab: 'computing', name: 'Logic Gates', description: 'Tap the inputs of AND, OR and NOT (plus NAND, NOR, XOR as extension) and watch the truth table.', subject: 'Computing', level: 'SHS 1' },
-  { id: 'machine-cycle', lab: 'computing', name: 'Fetch–Decode–Execute–Store cycle', description: 'Step a LOAD, ADD, STORE program through the processor: PC, MAR, MDR, ALU and the buses.', subject: 'Computing', level: 'SHS 1' },
+  { id: 'machine-cycle', lab: 'computing', name: 'Fetch–Decode–Execute–Store cycle', shortName: 'Machine cycle', description: 'Step a LOAD, ADD, STORE program through the processor: PC, MAR, MDR, ALU and the buses.', subject: 'Computing', level: 'SHS 1' },
   { id: 'number-converter', lab: 'computing', name: 'Number Converter', description: 'Binary, denary and hexadecimal — with the working shown.', subject: 'Computing', level: 'JHS–SHS' },
   { id: 'transformations', lab: 'math', name: 'Transformations', description: 'Reflect, rotate, translate and enlarge shapes on a grid.', subject: 'Mathematics', level: 'JHS–SHS' },
   { id: 'unit-circle', lab: 'math', name: 'Unit Circle & Trigonometry', description: 'Drag the angle and watch sin, cos and tan — and their graphs.', subject: 'Mathematics', level: 'SHS' },

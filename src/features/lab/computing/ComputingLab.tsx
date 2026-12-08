@@ -19,7 +19,7 @@ export function ComputingLab() {
   if (!flag.visible) return <EmptyState icon={<Cpu className="h-7 w-7" />} title="Computing Lab — coming soon" description="Logic gates, the Fetch–Decode–Execute–Store cycle and a number converter are on the way." />;
   if (!TOOLS.includes(tool as (typeof TOOLS)[number])) return <Navigate to="/lab/computing/logic-gates" replace />;
   return (
-    <LabToolShell lab="computing" tool={tool} title="Computing Lab" description="Explore how computers work: gates, the processor cycle and number systems. Works offline after the first visit.">
+    <LabToolShell lab="computing" tool={tool} toolHeading title="Computing Lab" description="Explore how computers work: gates, the processor cycle and number systems. Works offline after the first visit.">
       {flag.preview && <Alert tone="warning" title="Preview — hidden from learners"><span className="inline-flex items-center gap-1.5"><Eye className="h-4 w-4" />Only platform admins can see this until “Computing Lab” is switched on in Usage limits & switches → New features.</span></Alert>}
       {tool === 'logic-gates' && <LogicGates />}
       {tool === 'machine-cycle' && <MachineCycle />}

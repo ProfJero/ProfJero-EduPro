@@ -32,6 +32,7 @@ test('1.5 Computing Lab: hidden until switched on, then usable — and offline a
 
   // Fetch–Decode–Execute–Store: run the lesson program to the end.
   await l.getByRole('link', { name: 'Fetch–Decode–Execute–Store cycle' }).click();
+  await expect(l.getByRole('heading', { name: 'Fetch–Decode–Execute–Store cycle' })).toBeVisible();
   await expect(l.getByTestId('mem-103')).toHaveText('(empty)');
   for (let i = 0; i < 40 && await l.getByRole('button', { name: 'Step' }).isEnabled(); i++) await l.getByRole('button', { name: 'Step' }).click();
   await expect(l.getByTestId('mem-103')).toHaveText('80');
