@@ -427,7 +427,9 @@ export function AttemptReview({ payload, back, grader }: { payload: AttemptPaylo
             <div>
               <p className="text-xl font-extrabold">{result.pending_manual ? 'Awaiting teacher marking' : result.passed ? 'Passed 🎉' : 'Not passed yet'}</p>
               <p className="text-ink-600">Score {Number(result.score)} / {Number(result.max_score)} · pass mark {Number(assessment.pass_mark_pct)}%</p>
-              {result.raw_score != null && <p className="text-sm text-red-700" data-testid="raw-score">Marked {Number(result.raw_score)} / {Number(result.max_score)} before the penalty</p>}
+              {result.raw_score != null && (result.pending_manual
+                ? <p className="text-sm text-red-700" data-testid="raw-score">The penalty will be taken off once your teacher has marked every answer</p>
+                : <p className="text-sm text-red-700" data-testid="raw-score">Marked {Number(result.raw_score)} / {Number(result.max_score)} before the penalty</p>)}
             </div>
             {!payload.is_manager && <Link to={`/learn/assessments/${assessment.id}`} className="ml-auto text-sm font-semibold text-brand-700">Back to assessment</Link>}
           </CardBody>

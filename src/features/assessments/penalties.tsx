@@ -39,6 +39,7 @@ export const penaltyText = (p: PenaltyNoteItem) => p.text ?? (
 
 const clock = (iso: string) => new Date(iso).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
 const duration = (s: number) => {
+  if (s < 1) return 'under a second';
   if (s < 60) return `${s} second${s === 1 ? '' : 's'}`;
   const m = Math.floor(s / 60); const r = s % 60;
   return `${m} minute${m === 1 ? '' : 's'}${r ? ` ${r} second${r === 1 ? '' : 's'}` : ''}`;
@@ -93,7 +94,8 @@ export function FlagDetailsDialog({ attemptId, onClose, onChanged }: { attemptId
           {d.score && (
             <p className="text-sm text-ink-700" data-testid="flag-score">
               Score: <b>{Number(d.score.score)}/{Number(d.score.max_score)}</b>
-              {d.score.raw_score != null && <span className="text-ink-500"> (marked {Number(d.score.raw_score)}/{Number(d.score.max_score)} before penalties)</span>}
+              {d.score.pending_manual ? <span className="text-ink-500"> · still needs marking{d.penalties.some((p) => !p.undone_at && (p.kind === 'deduct' || p.kind === 'zero')) ? ' — penalties are taken off the final mark' : ''}</span>
+                : d.score.raw_score != null && <span className="text-ink-500"> (marked {Number(d.score.raw_score)}/{Number(d.score.max_score)} before penalties)</span>}
               {d.attempt.not_counted && <Badge tone="amber" className="ml-2">Not counted</Badge>}
             </p>
           )}
