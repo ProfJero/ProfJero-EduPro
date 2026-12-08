@@ -12,6 +12,7 @@ import { MediaPicker } from '@/features/media/MediaPicker';
 import { LAB_TOOLS } from '@/features/lab/catalog';
 import { useFeature } from '@/lib/features';
 import { BlockRenderer } from './BlockRenderer';
+import { KeyPointsEditor } from '@/features/notes/KeyPointsEditor';
 import { BLOCK_TYPES, blockMeta, EMBED_HOSTS, newBlock, validateBlocks, type BlockType, type LessonBlock } from './blocks';
 
 type LessonRow = { id: string; course_id: string; module_id: string; title: string; summary: string | null; status: string; completion_rule: string; quiz_assessment_id: string | null; assignment_id: string | null; is_preview: boolean; estimated_minutes: number | null; updated_at: string };
@@ -22,6 +23,7 @@ export function LessonEditor() {
   const qc = useQueryClient();
   const lessonQ = useQuery({ queryKey: ['lesson-edit', lessonId], queryFn: async () => unwrap(await supabase.from('lessons').select('*').eq('id', lessonId!).maybeSingle()) as LessonRow | null });
   const blocksQ = useQuery({ queryKey: ['lesson-edit-blocks', lessonId], queryFn: async () => unwrap(await supabase.from('lesson_blocks').select('id, type, content').eq('lesson_id', lessonId!).order('position')) as LessonBlock[] });
+  const keyPointsOn = useFeature('summary_notes').visible;
   const [title, setTitle] = useState('');
   const [summary, setSummary] = useState('');
   const [blocks, setBlocks] = useState<LessonBlock[]>([]);
@@ -130,6 +132,7 @@ export function LessonEditor() {
                   <AddBlockBar onAdd={(t) => insert(i + 1, t)} compact />
                 </div>
               ))}
+              {keyPointsOn && <KeyPointsEditor lessonId={lesson.id} />}
             </>
           )}
         </div>

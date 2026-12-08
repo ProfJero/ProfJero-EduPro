@@ -3,7 +3,7 @@ import { Link, NavLink, Outlet, matchPath, useLocation, useNavigate } from 'reac
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import * as Dlg from '@radix-ui/react-dialog';
 import {
-  Award, BarChart3, Bell, BookMarked, BookOpen, Bot, Building2, CalendarDays, Check, ChevronsLeft, ChevronsRight, ChevronsUpDown, ClipboardCheck,
+  Award, BarChart3, Bell, BookMarked, BookOpen, NotebookPen, Bot, Building2, CalendarDays, Check, ChevronsLeft, ChevronsRight, ChevronsUpDown, ClipboardCheck,
   ClipboardList, Code2, Compass, CreditCard, FileStack, FlaskConical, FolderOpen, Gauge, GraduationCap, Home, Inbox, LayoutDashboard, Library,
   LifeBuoy, LogOut, Megaphone, Menu as MenuIcon, MessagesSquare, Moon, Presentation, ScrollText, Search, Settings, ShieldCheck, Sigma, Sparkles,
   Sun, Swords, Table2, Tags, TrendingUp, UserCog, Users, UsersRound, Video, Wand2, WifiLow, X, CalendarCheck, BookText, Plug,
@@ -28,7 +28,7 @@ import { cn } from '@/lib/utils';
 import { useOfflineSync } from '@/features/learning/useOfflineSync';
 
 type Icon = ComponentType<{ className?: string }>;
-type NavItem = { to: string; label: string; icon: Icon; end?: boolean; mobile?: boolean; badge?: string };
+type NavItem = { to: string; label: string; icon: Icon; end?: boolean; mobile?: boolean; badge?: string; feature?: string };
 type NavGroup = { label?: string; tone?: 'lab' | 'connect' | 'intel' | 'arena'; items: NavItem[] };
 
 const toneDot: Record<NonNullable<NavGroup['tone']>, string> = { lab: 'bg-teal-500', connect: 'bg-sun-500', intel: 'bg-violet-500', arena: 'bg-rose-500' };
@@ -48,6 +48,7 @@ function navFor(ws: Workspace): NavGroup[] {
           { to: '/learn/assessments', label: 'Assessments', icon: ClipboardCheck },
           { to: '/learn/assignments', label: 'Assignments', icon: ClipboardList },
           { to: '/learn/grades', label: 'Grades', icon: Table2 },
+          { to: '/learn/notes', label: 'My notes', icon: NotebookPen, feature: 'summary_notes' },
           { to: '/learn/resources', label: 'Resources & Offline', icon: BookMarked },
           { to: '/curriculum', label: 'Curriculum Library', icon: Library },
           { to: '/learn/scores', label: 'My scores', icon: ClipboardList },
@@ -188,7 +189,7 @@ export function AppShell() {
   const loc = useLocation();
   const ws = useMemo(() => activeWorkspace(loc.pathname, workspaces), [loc.pathname, workspaces]);
   const settings = usePublicSettings();
-  const groups = navFor(ws).map((g) => ({ ...g, items: g.items.filter((i) => !(settings.data?.['arena.enabled'] === false && i.to === '/arena')) })).filter((g) => g.items.length);
+  const groups = navFor(ws).map((g) => ({ ...g, items: g.items.filter((i) => !(settings.data?.['arena.enabled'] === false && i.to === '/arena') && !(i.feature && settings.data?.[`features.${i.feature}`] !== true)) })).filter((g) => g.items.length);
   const [drawer, setDrawer] = useState(false);
   const [palette, setPalette] = useState(false);
   const collapsed = prefs.sidebarCollapsed;

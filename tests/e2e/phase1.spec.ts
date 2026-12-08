@@ -983,3 +983,100 @@ test('Course bin: an admin deletes a published course by typing its name, the ow
     await db.end();
   }
 });
+
+test('1.2 Summary notes: Key points with Listen, copy to notes, autosave, search and delete', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const pg = (await import('pg')).default;
+  const db = new pg.Client({ connectionString: process.env.DB_URL ?? 'postgresql://postgres:postgres@127.0.0.1:54322/postgres' });
+  await db.connect();
+  const PY = '00000000-0000-4000-d000-000000000001'; const L2 = '00000000-0000-4000-d200-000000000002';
+  await db.query(`insert into public.course_enrolments (course_id, user_id) values ($1, '00000000-0000-4000-a000-000000000003') on conflict do nothing`, [PY]);
+  await db.query(`update public.platform_settings set value = 'true' where key = 'features.summary_notes'`);
+  try {
+    // Teacher writes the Key points.
+    const { page: t, ctx: tc } = await asUser(browser, 'teacher@profjero.test');
+    await t.goto(`/teach/courses/${PY}/lessons/${L2}`);
+    await t.getByTestId('key-points-input').fill('A variable stores a value. Use = to give it one.');
+    await t.getByRole('button', { name: 'Save key points' }).click();
+    await expect(t.getByText('Key points saved')).toBeVisible();
+    await tc.close();
+
+    const { page: s, ctx: sc } = await asUser(browser, 'learner@profjero.test');
+    // A stand-in for the phone's voice: records what is spoken and finishes each piece after 300 ms.
+    await sc.addInitScript(() => {
+      const w = window as unknown as Record<string, unknown>;
+      const spoken: { text: string; lang: string; rate: number }[] = [];
+      w.__spoken = spoken;
+      class U { text: string; voice: { lang: string } | null = null; lang = ''; rate = 1; onend: (() => void) | null = null; onerror: ((e: { error: string }) => void) | null = null; constructor(t: string) { this.text = t; } }
+      let current: U | null = null; let timer: number | undefined;
+      const synth = {
+        getVoices: () => [{ lang: 'en-US', localService: true, name: 'US' }, { lang: 'en-GB', localService: true, name: 'GB' }],
+        speak: (u: U) => { current = u; spoken.push({ text: u.text, lang: u.voice?.lang ?? u.lang, rate: u.rate }); timer = window.setTimeout(() => { const c = current; current = null; c?.onend?.(); }, 300); },
+        cancel: () => { window.clearTimeout(timer); const c = current; current = null; c?.onerror?.({ error: 'interrupted' }); },
+        addEventListener: () => undefined, removeEventListener: () => undefined,
+      };
+      Object.defineProperty(window, 'speechSynthesis', { value: synth, configurable: true });
+      Object.defineProperty(window, 'SpeechSynthesisUtterance', { value: U, configurable: true });
+    });
+    await s.goto(`/learn/courses/${PY}/lessons/${L2}`);
+    const kp = s.getByTestId('key-points');
+    await expect(kp).toContainText('A variable stores a value.');
+    await kp.getByRole('radio', { name: '1.25×' }).click();
+    await kp.getByRole('button', { name: 'Listen' }).click();
+    await expect(kp.getByRole('button', { name: 'Pause' })).toBeVisible();
+    await kp.getByRole('button', { name: 'Pause' }).click();
+    await expect(kp.getByRole('button', { name: 'Resume' })).toBeVisible();
+    await kp.getByRole('button', { name: 'Resume' }).click();
+    await expect(kp.getByRole('button', { name: 'Listen' })).toBeVisible({ timeout: 5000 }); // finished reading
+    const spoken = await s.evaluate(() => (window as unknown as { __spoken: { text: string; lang: string; rate: number }[] }).__spoken);
+    expect(spoken[0]).toMatchObject({ lang: 'en-GB', rate: 1.25 });
+    expect(spoken.at(-1)!.text).toContain('Use = to give it one.');
+    await kp.getByRole('button', { name: 'Listen' }).click();
+    await kp.getByRole('button', { name: 'Stop' }).click();
+    await expect(kp.getByRole('button', { name: 'Listen' })).toBeVisible();
+
+    // Copy to my notes opens the note on the My notes tab; extra words autosave after 10 s without typing.
+    await kp.getByRole('button', { name: 'Copy to my notes' }).click();
+    await expect(s.getByTestId('tab-notes')).toHaveAttribute('aria-selected', 'true');
+    await expect(s.getByTestId('note-title')).toHaveValue('Key points: Variables and types');
+    await s.getByTestId('note-body').press('End');
+    await s.getByTestId('note-body').pressSequentially(' My example: age = 15');
+    await expect(s.getByTestId('note-status')).toHaveAttribute('data-state', 'dirty');
+    await expect(s.getByTestId('note-status')).toHaveAttribute('data-state', 'saved', { timeout: 15_000 });
+    expect((await db.query(`select body from public.student_notes where title = 'Key points: Variables and types'`)).rows[0].body).toContain('age = 15');
+
+    // A new note saves when the student leaves straight away.
+    await s.goto('/learn/notes/new');
+    await s.getByTestId('note-title').fill('Loops');
+    await s.getByTestId('note-body').fill('for i in range(3): print(i)');
+    await s.getByRole('link', { name: 'My notes' }).first().click();
+    await expect(s.getByTestId('notes-list')).toContainText('Loops');
+    await expect(s.getByTestId('notes-list')).toContainText('Key points: Variables and types');
+    await expect(s.getByTestId('notes-usage')).toContainText('of 100,000 characters used');
+
+    await s.getByLabel('Search notes by title').fill('loop');
+    await expect(s.getByTestId('notes-list').getByRole('listitem')).toHaveCount(1);
+    await s.getByLabel('Search notes by title').fill('zzz');
+    await expect(s.getByText('No notes match')).toBeVisible();
+    await s.getByLabel('Search notes by title').fill('');
+    await s.getByLabel('Course').selectOption({ label: 'General notes' });
+    await expect(s.getByTestId('notes-list').getByRole('listitem')).toHaveCount(1);
+
+    await s.getByRole('link', { name: /Loops/ }).click();
+    await expect(s.getByTestId('note-body')).toHaveValue('for i in range(3): print(i)');
+    await s.getByRole('button', { name: 'Delete' }).click();
+    await s.getByRole('button', { name: 'Delete note' }).click();
+    await expect(s).toHaveURL(/\/learn\/notes$/);
+    expect((await db.query(`select count(*)::int n from public.student_notes where title = 'Loops'`)).rows[0].n).toBe(0);
+
+    // The chosen speed is remembered on the phone.
+    await s.goto(`/learn/courses/${PY}/lessons/${L2}`);
+    await expect(s.getByTestId('key-points').getByRole('radio', { name: '1.25×' })).toHaveAttribute('aria-checked', 'true');
+    await sc.close();
+  } finally {
+    await db.query(`update public.platform_settings set value = 'false' where key = 'features.summary_notes'`);
+    await db.query(`delete from public.student_notes`);
+    await db.query(`delete from public.lesson_key_points`);
+    await db.end();
+  }
+});

@@ -1315,6 +1315,26 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"lesson_key_points": {
+                  Row: {
+                    "body": string,"lesson_id": string,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "body": string,"lesson_id": string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "body"?: string,"lesson_id"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "lesson_key_points_lesson_id_fkey"
+      columns: ["lesson_id"]
+isOneToOne: true
+      referencedRelation: "lessons"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"lesson_progress": {
                   Row: {
                     "completed_at": string | null,"course_id": string,"first_opened_at": string,"last_opened_at": string,"lesson_id": string,"status": string,"user_id": string
@@ -1931,6 +1951,32 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"student_notes": {
+                  Row: {
+                    "body": string,"course_id": string | null,"course_title": string | null,"created_at": string,"id": string,"lesson_id": string | null,"owner_id": string,"title": string,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "body"?: string,"course_id"?: string | null,"course_title"?: string | null,"created_at"?: string,"id"?: string,"lesson_id"?: string | null,"owner_id"?: string,"title": string,"updated_at"?: string
+                  }
+                  Update: {
+                    "body"?: string,"course_id"?: string | null,"course_title"?: string | null,"created_at"?: string,"id"?: string,"lesson_id"?: string | null,"owner_id"?: string,"title"?: string,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "student_notes_course_id_fkey"
+      columns: ["course_id"]
+isOneToOne: false
+      referencedRelation: "courses"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "student_notes_lesson_id_fkey"
+      columns: ["lesson_id"]
+isOneToOne: false
+      referencedRelation: "lessons"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"study_group_members": {
                   Row: {
                     "group_id": string,"joined_at": string,"role": string,"user_id": string
@@ -2474,6 +2520,9 @@ isOneToOne: false
 { Args: Record<PropertyKey, never>; Returns: {
               "class_name": string,"expires_at": string,"id": string,"role": Database["public"]['Enums']["school_role"],"school_id": string,"school_name": string
             }[]
+                           },
+"my_notes_usage":
+{ Args: Record<PropertyKey, never>; Returns: Json
                            },
 "my_open_feedback":
 { Args: Record<PropertyKey, never>; Returns: {

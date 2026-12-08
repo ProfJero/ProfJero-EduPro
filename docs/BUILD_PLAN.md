@@ -403,3 +403,14 @@ Start with prompt 0 once, then run one prompt per task (for example "Phase 1, ta
 - Admin › Courses › "Deleted (bin)": Restore (back to its earlier status) or Delete now. The nightly `pje-usage-cleanup` job removes courses binned more than 30 days ago (even if the switch is later turned off).
 - Certificates survive deletion (`course_id` set to null); verification still works.
 - Migrations 20261208001800, 001900 and 002000 (class pages); tests `tests/db/zz_phase1_course_bin.test.mjs` and the "Course bin" browser test.
+
+### 1.2 as built (staging) — `features.summary_notes`, off by default
+- **Notes** (`student_notes`): only the student who wrote a note can read or change it, not teachers or admins. Notes can belong to a lesson, a course, or nothing (general notes). Caps are enforced in the database and editable in Usage limits & switches: 100,000 characters per student, 20,000 per note. Shortening or deleting is always allowed.
+- A note keeps its course's name. If the course is removed (course bin), the note stays as "From a removed course: …".
+- **My notes** (`/learn/notes`): titles only, 20 per page, search by title, filter by course / general / removed. The note text loads when a note is opened. A "My notes" menu link appears while the switch is on.
+- **Lesson page**: a "Lesson | My notes" switch for enrolled students. The notes load only when that tab is opened.
+- **Editor**: plain text. It saves after 10 s without typing, and also when the student leaves the page, switches app or comes back online. Unsaved text is kept on the phone until the server has it, and is put back if the page was closed. A title is made from the first line if none is typed.
+- **Listen** (shared `ListenButton`, for 3.2 too): the phone's own voice, with Pause / Resume / Stop and 0.75× / 1× / 1.25×. It chooses en-GB if the phone has it, otherwise any English voice. The speed is remembered on the phone. The text is read in sentence-sized pieces, which works around Chrome stopping long speech and Android's unreliable pause.
+- **Key points** (`lesson_key_points`): the course's teachers write them in the lesson editor (plain text, up to 2,000 characters). They are shown at the end of the lesson with Listen and "Copy to my notes", and readable by whoever can read the lesson. They come in the same request as the lesson content, so there are no extra requests.
+- Not included yet: Key points in "Save for offline" copies, and editing notes fully offline (task 3.1).
+- Migration 20261208002100. Tests: `tests/db/zz_phase1_summary_notes.test.mjs` (6), `src/test/notes.test.ts` (6), and the browser test "1.2 Summary notes".

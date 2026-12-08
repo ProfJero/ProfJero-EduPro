@@ -132,6 +132,8 @@ const JoinClass = L(() => import('@/features/classroom/JoinClass'), 'JoinClassPa
 const CalendarPage = L(() => import('@/features/calendar/CalendarPage'), 'CalendarPage');
 const MyGrades = L(() => import('@/features/analytics/MyGrades'), 'MyGrades');
 const GradeHistory = L(() => import('@/features/analytics/GradeHistory'), 'GradeHistory');
+const NotesPage = L(() => import('@/features/notes/NotesPage'), 'NotesPage');
+const NoteEditPage = L(() => import('@/features/notes/NotesPage'), 'NoteEditPage');
 const Gradebook = L(() => import('@/features/analytics/Gradebook'), 'GradebookPage');
 const ConnectHub = L(() => import('@/features/connect/ConnectHub'), 'ConnectHub');
 const GroupRoom = L(() => import('@/features/connect/GroupRoom'), 'GroupRoom');
@@ -258,6 +260,8 @@ export function App() {
                     <Route path="certificates" element={<Certificates />} />
                     <Route path="grades" element={<MyGrades />} />
                     <Route path="grades/history" element={<GradeHistory />} />
+                    <Route path="notes" element={<NotesPage />} />
+                    <Route path="notes/:noteId" element={<NoteEditPage />} />
                   </Route>
 
                   <Route path="teach" element={<RequireWorkspace kind="teacher"><OutletPassthrough /></RequireWorkspace>}>

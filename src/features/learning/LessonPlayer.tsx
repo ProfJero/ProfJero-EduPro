@@ -13,6 +13,8 @@ import { useClassPresence } from '@/features/classroom/usePresence';
 import { useOnline } from '@/components/app/ConnectionBanner';
 import { getOfflineLesson, queueCompletion, readQueue, removeOfflineLesson, saveLessonOffline } from '@/lib/offline/store';
 import { useLessonProgress } from './queries';
+import { useFeature } from '@/lib/features';
+import { KeyPointsBox, LessonNotes } from '@/features/notes/LessonNotes';
 
 export function LessonPlayer() {
   const { courseId, lessonId } = useParams();
@@ -26,16 +28,29 @@ export function LessonPlayer() {
   const { data: enr } = useMyEnrolment(courseId);
   const { data: progress } = useLessonProgress(courseId);
   const enrolled = Boolean(enr && enr.status !== 'dropped');
+  const notesOn = useFeature('summary_notes').on;
+  const [tab, setTab] = useState<'lesson' | 'notes'>('lesson');
+  const [openNote, setOpenNote] = useState<string | null>(null);
+  useEffect(() => { setTab('lesson'); setOpenNote(null); }, [lessonId]);
 
   const blocksQ = useQuery({
-    queryKey: ['lesson-blocks', lessonId],
+    queryKey: ['lesson-blocks', lessonId, notesOn],
     queryFn: async () => {
       try {
+        if (notesOn) {
+          // Key points come in the same request as the lesson content.
+          const row = unwrap(await supabase.from('lessons').select('id, lesson_key_points(body), lesson_blocks(type, content, position)')
+            .eq('id', lessonId!).order('position', { referencedTable: 'lesson_blocks' }).maybeSingle()) as { lesson_key_points: { body: string } | { body: string }[] | null; lesson_blocks: { type: string; content: Record<string, unknown> }[] } | null;
+          if (row) {
+            const kp = Array.isArray(row.lesson_key_points) ? row.lesson_key_points[0] : row.lesson_key_points;
+            return { blocks: row.lesson_blocks ?? [], keyPoints: kp?.body ?? null, offline: false };
+          }
+        }
         const rows = unwrap(await supabase.from('lesson_blocks').select('type, content').eq('lesson_id', lessonId!).order('position'));
-        return { blocks: rows as { type: string; content: Record<string, unknown> }[], offline: false };
+        return { blocks: rows as { type: string; content: Record<string, unknown> }[], keyPoints: null as string | null, offline: false };
       } catch (e) {
         const cached = user ? await getOfflineLesson(user.id, lessonId!) : null;
-        if (cached) return { blocks: cached.blocks as { type: string; content: Record<string, unknown> }[], offline: true };
+        if (cached) return { blocks: cached.blocks as { type: string; content: Record<string, unknown> }[], keyPoints: null as string | null, offline: true };
         throw e;
       }
     },
@@ -167,7 +182,24 @@ export function LessonPlayer() {
           </div>
         </header>
 
+        {notesOn && enrolled && lesson && courseId && lessonId && (
+          <div role="tablist" aria-label="Lesson or notes" className="mb-6 inline-flex rounded-xl border border-ink-200 bg-surface p-1 text-sm font-semibold">
+            {(['lesson', 'notes'] as const).map((t) => (
+              <button key={t} type="button" role="tab" aria-selected={tab === t} data-testid={`tab-${t}`} onClick={() => setTab(t)}
+                className={cn('rounded-lg px-4 py-1.5', tab === t ? 'bg-brand-600 text-white' : 'text-ink-600 hover:bg-ink-50')}>{t === 'lesson' ? 'Lesson' : 'My notes'}</button>
+            ))}
+          </div>
+        )}
+
+        {tab === 'notes' && notesOn && enrolled && courseId && lessonId ? (
+          <LessonNotes courseId={courseId} lessonId={lessonId} openNoteId={openNote} onOpenNote={setOpenNote} />
+        ) : (<>
         {blocksQ.data?.blocks.length ? <BlockRenderer blocks={blocksQ.data.blocks as never} /> : <p className="text-ink-500">This lesson has no content yet.</p>}
+
+        {notesOn && blocksQ.data?.keyPoints && courseId && lessonId && (
+          <KeyPointsBox text={blocksQ.data.keyPoints} lessonTitle={lesson?.title ?? 'Lesson'} courseId={courseId} lessonId={lessonId}
+            canCopy={enrolled} onCopied={(id) => { setOpenNote(id); setTab('notes'); window.scrollTo({ top: 0 }); }} />
+        )}
 
         {enrolled && lesson && (
           <section className="mt-10 rounded-2xl border border-ink-200 bg-surface p-5" aria-label="Lesson completion">
@@ -197,6 +229,7 @@ export function LessonPlayer() {
             )}
           </section>
         )}
+        </>)}
 
         <nav className="mt-8 flex items-center justify-between gap-3 border-t border-ink-200 pt-6" aria-label="Lesson navigation">
           {prev ? <ButtonLink variant="outline" to={`/learn/courses/${courseId}/lessons/${prev.id}`} leftIcon={<ChevronLeft className="h-4 w-4" />}><span className="hidden sm:inline">{prev.title}</span><span className="sm:hidden">Previous</span></ButtonLink> : <span />}
