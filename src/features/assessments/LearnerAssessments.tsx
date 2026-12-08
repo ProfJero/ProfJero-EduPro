@@ -9,6 +9,7 @@ import { supabase, unwrap } from '@/lib/supabase';
 import { fmtDateTime } from '@/lib/dates';
 import { errorMessage } from '@/lib/utils';
 import { allowedAttempts, myCloseAt, myWindow, useMyAssessments, ASSESSMENT_SELECT, type AssessmentRow, type MyAssessment } from './queries';
+import { PenaltyNote } from './penalties';
 
 export function LearnerAssessments() {
   const { data, isLoading } = useMyAssessments();
@@ -57,7 +58,7 @@ export function AssessmentStart() {
   const grant = me?.grant ?? null;
   const closesAt = myCloseAt({ closes_at: a.closes_at, grant });
   const win = myWindow({ opens_at: a.opens_at, closes_at: a.closes_at, grant });
-  const allowed = allowedAttempts({ max_attempts: a.max_attempts, grant });
+  const allowed = allowedAttempts({ max_attempts: a.max_attempts, grant, removed_attempts: me?.removed_attempts });
   const remaining = allowed - (me?.attempts.length ?? 0);
   const canStart = win === 'open' && (remaining > 0 || me?.open);
   return (
@@ -93,7 +94,7 @@ export function AssessmentStart() {
           <h2 className="flex items-center gap-2 font-bold"><Trophy className="h-5 w-5 text-sun-500" />Your attempts</h2>
           <ul className="mt-3 divide-y divide-ink-100">{me.attempts.map((t) => (
             <li key={t.id} className="flex items-center justify-between gap-3 py-2.5 text-sm">
-              <span>Attempt {t.attempt_no} · {fmtDateTime(t.submitted_at ?? t.started_at)}{t.not_counted && <Badge tone="amber" className="ml-2">Not counted</Badge>}{t.status === 'void' && <Badge tone="red" className="ml-2">Closed by teacher</Badge>}</span>
+              <span className="min-w-0">Attempt {t.attempt_no} · {fmtDateTime(t.submitted_at ?? t.started_at)}{t.not_counted && <Badge tone="amber" className="ml-2">Not counted</Badge>}{t.status === 'void' && <Badge tone="red" className="ml-2">Closed by teacher</Badge>}<PenaltyNote penalties={t.penalties} className="mt-1" /></span>
               {t.status !== 'void' && <Link to={`/learn/assessments/attempt/${t.id}`} className="font-semibold text-brand-700">{t.status === 'in_progress' ? 'Continue' : 'Review'}</Link>}
             </li>
           ))}</ul>

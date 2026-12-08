@@ -19,17 +19,20 @@ export function useMyAssessments() {
     enabled: Boolean(user),
     queryFn: async () => (await fetchLearnerWork(qc, user!.id)).assessments as (AssessmentRow & {
       grant?: { extra_attempts: number; close_at: string | null; extra_minutes: number | null; reason: string } | null;
-      attempts: { id: string; assessment_id: string; status: string; attempt_no: number; started_at: string; submitted_at: string | null; deadline_at: string | null; not_counted?: boolean }[];
+      attempts: { id: string; assessment_id: string; status: string; attempt_no: number; started_at: string; submitted_at: string | null; deadline_at: string | null; not_counted?: boolean;
+        penalties?: { kind: 'deduct' | 'zero' | 'not_counted' | 'remove_attempt'; marks: number | null; reason: string }[] | null }[];
+      /** 1.8d: attempts removed by a teacher's penalty. */
+      removed_attempts?: number;
       open: { id: string; assessment_id: string; status: string; attempt_no: number; started_at: string; submitted_at: string | null; deadline_at: string | null } | null;
-      best: { attempt_id: string; assessment_id: string; score: number; max_score: number; percentage: number; passed: boolean; pending_manual: boolean } | null;
+      best: { attempt_id: string; assessment_id: string; score: number; max_score: number; percentage: number; passed: boolean; pending_manual: boolean; raw_score?: number | null } | null;
     })[],
   });
 }
 export type MyAssessment = NonNullable<ReturnType<typeof useMyAssessments>['data']>[number];
 
 /** 1.7: a student's own allowance — the assessment's attempts plus their teacher's grants, and their own deadline. */
-export function allowedAttempts(a: { max_attempts: number; grant?: { extra_attempts: number } | null }) {
-  return a.max_attempts + (a.grant?.extra_attempts ?? 0);
+export function allowedAttempts(a: { max_attempts: number; grant?: { extra_attempts: number } | null; removed_attempts?: number }) {
+  return Math.max(0, a.max_attempts + (a.grant?.extra_attempts ?? 0) - (a.removed_attempts ?? 0));
 }
 export function myCloseAt(a: { closes_at: string | null; grant?: { close_at: string | null } | null }) {
   if (!a.closes_at) return null;

@@ -10,6 +10,7 @@ import { BankQuestionPicker, qtypeLabel } from './QuestionBanks';
 import { CloseAttemptDialog, GrantChip, GrantDialog, GrantLog, IntegrityNote, useGrants, type Learner } from './ExtraAttempts';
 import { useFeature } from '@/lib/features';
 import { effectiveIntegrity, IntegrityFields, useIntegrityDefaults, type IntegritySettings } from './integrity';
+import { FlagDetailsDialog } from './penalties';
 
 type A = {
   id: string; title: string; instructions: string; kind: string; course_id: string | null; class_id: string | null; opens_at: string | null; closes_at: string | null;
@@ -122,7 +123,7 @@ export function AssessmentBuilder() {
 }
 
 type Row = { attempt_id: string | null; user_id: string; learner_name: string; attempt_no: number; status: string; started_at: string | null; submitted_at: string | null; score: number | null; max_score: number | null; percentage: number | null; passed: boolean | null; pending_manual: boolean | null; not_counted: boolean; allowed_attempts: number;
-  flags?: number; leaves?: number; offline_minutes?: number; auto_reason?: string | null };
+  flags?: number; leaves?: number; offline_minutes?: number; auto_reason?: string | null; raw_score?: number | null; penalties?: { id: string; kind: string; text: string }[] | null };
 
 function Results({ assessment, onReleased }: { assessment: A; onReleased: () => void }) {
   const toast = useToast();
@@ -134,6 +135,7 @@ function Results({ assessment, onReleased }: { assessment: A; onReleased: () => 
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [grantFor, setGrantFor] = useState<Learner[] | null>(null);
   const [closing, setClosing] = useState<Row | null>(null);
+  const [flagsFor, setFlagsFor] = useState<string | null>(null);
   if (isLoading) return <LoadingBlock />;
   const rows = data ?? [];
   const done = rows.filter((r) => r.attempt_id && !['in_progress', 'void'].includes(r.status) && !r.not_counted);
@@ -170,10 +172,13 @@ function Results({ assessment, onReleased }: { assessment: A; onReleased: () => 
         { key: 'n', header: 'Learner', primary: true, cell: (r) => <div className="min-w-0">{r.learner_name}{extra.visible && <GrantChip grants={grantsOf(r.user_id)} />}</div> },
         { key: 'a', header: 'Attempt', cell: (r) => (r.attempt_id ? `${r.attempt_no} of ${r.allowed_attempts}` : `0 of ${r.allowed_attempts}`) },
         { key: 's', header: 'Submitted', cell: status },
-        { key: 'sc', header: 'Score', cell: (r) => (r.score == null ? '—' : <span className={r.not_counted ? 'text-ink-400 line-through' : undefined}>{`${Number(r.score)}/${Number(r.max_score)} (${Math.round(Number(r.percentage))}%)`}</span>) },
+        { key: 'sc', header: 'Score', cell: (r) => (r.score == null ? '—' : <span className={r.not_counted ? 'text-ink-400 line-through' : undefined}>{`${Number(r.score)}/${Number(r.max_score)} (${Math.round(Number(r.percentage))}%)`}{r.raw_score != null && <span className="block text-xs text-ink-500">marked {Number(r.raw_score)} before penalty</span>}</span>) },
         ...(integ.visible ? [{ key: 'flags', header: 'Integrity', cell: (r: Row) => (!r.attempt_id ? '—' : (
           <div className="flex flex-wrap items-center gap-1.5" data-testid="integrity-cell">
-            {r.flags ? <Badge tone="amber">{r.flags} flag{r.flags === 1 ? '' : 's'}</Badge> : <Badge tone="green">No flags</Badge>}
+            {r.flags || r.offline_minutes || r.penalties?.length
+              ? <button type="button" onClick={() => setFlagsFor(r.attempt_id)} aria-label={`Flag details for ${r.learner_name}, attempt ${r.attempt_no}`} data-testid="open-flags"><Badge tone="amber" className="underline decoration-dotted underline-offset-2">{r.flags ?? 0} flag{r.flags === 1 ? '' : 's'} · details</Badge></button>
+              : <Badge tone="green">No flags</Badge>}
+            {r.penalties?.map((p) => <Badge key={p.id} tone="red">{p.text}</Badge>)}
             {r.auto_reason === 'leave_limit' && <Badge tone="red">Submitted at the leave limit</Badge>}
             {(r.offline_minutes ?? 0) > 0 && <Badge tone="brand">Network issue, {r.offline_minutes} min offline</Badge>}
             {(r.offline_minutes ?? 0) > 0 && extra.visible && <button type="button" className="text-xs font-semibold text-brand-700" onClick={() => setGrantFor([learner(r.user_id)])}>Give extra time / another attempt</button>}
@@ -190,6 +195,7 @@ function Results({ assessment, onReleased }: { assessment: A; onReleased: () => 
       ]} />
       {extra.visible && <GrantLog grants={grants.data ?? []} />}
       {grantFor && <GrantDialog open onOpenChange={(o) => !o && setGrantFor(null)} assessment={assessment} learners={grantFor} onDone={refresh} />}
+      {flagsFor && <FlagDetailsDialog attemptId={flagsFor} onClose={() => setFlagsFor(null)} onChanged={() => void refetch()} />}
       <CloseAttemptDialog open={Boolean(closing)} onOpenChange={(o) => !o && setClosing(null)} attempt={closing?.attempt_id ? { attempt_id: closing.attempt_id, learner_name: closing.learner_name, attempt_no: closing.attempt_no } : null} onDone={refresh} />
     </div>
   );

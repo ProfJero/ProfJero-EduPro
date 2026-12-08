@@ -196,6 +196,9 @@ Behind the same switch, `features.quiz_integrity`. Built after the 1.8a release 
    - Every penalty and undo goes in the audit log.
    - The score can't go below zero.
    - Network events and leaves under 3 seconds can't be used as the reason.
+4. **Owner's decisions (8 Dec):** the student is notified in the app with the reason (no phone push); undoing needs a reason too; penalties already given stay in force if the switch is turned off (admins can still give new ones while it is off, teachers need it on; undo always works).
+5. **Settings apply only to attempts started after the switch goes on.** Each attempt keeps a copy of the settings in force when it starts (`assessment_attempts.integrity`). Switching the feature on, or a teacher changing the settings mid-quiz, never changes an attempt already running. Switching it off stops recording at once.
+6. **How it is built (migration `20261208000800`):** `attempt_penalties` (read: the student's own, or the assessment's teachers and admins; writes only through `apply_penalty` / `undo_penalty`); `assessment_results.raw_score` keeps the marked score; `attempt_events.question_no`; `attempt_flags()` for the details dialog. A penalty needs at least one counted flag; "remove one attempt" is refused when the student has none left.
 
 ### 1.9 Pagination for every data table
 Every table on the platform shows one page at a time instead of loading every row: less data on phones, lower egress.

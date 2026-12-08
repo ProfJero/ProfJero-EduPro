@@ -12,10 +12,10 @@ export type IntegritySettings = {
   leave_limit: number; on_limit: 'warn' | 'submit';
 };
 export type AttemptIntegrity = Omit<IntegritySettings, 'pool_size'> & { leaves: number };
-export type AttemptEvent = { type: EventType; at: string; seconds: number; counts: boolean; detail: string | null };
-type EventType = 'left' | 'fullscreen_exit' | 'copy_paste' | 'resize' | 'offline' | 'rejoined';
+export type AttemptEvent = { id?: number; type: EventType; at: string; seconds: number; counts: boolean; detail: string | null; question_no?: number | null };
+export type EventType = 'left' | 'fullscreen_exit' | 'copy_paste' | 'resize' | 'offline' | 'rejoined';
 /** What the phone sends: `id` lets the server ignore a resend. */
-export type PendingEvent = { id: string; type: EventType; at: string; seconds: number; offline?: boolean; detail?: string };
+export type PendingEvent = { id: string; type: EventType; at: string; seconds: number; offline?: boolean; detail?: string; /** question number (1-based) */ q?: number };
 
 export const BUILT_IN: IntegritySettings = { block_copy: false, watermark: false, fullscreen: false, hide_on_leave: false, leave_limit: 3, on_limit: 'warn' };
 /** A leave shorter than this (pulling down the notification bar, an accidental swipe) is shown but never counts. */
@@ -200,8 +200,10 @@ export function FullscreenPrompt({ onEnter }: { onEnter: () => void }) {
 // ---------------------------------------------------------------------------
 // Student: the recorder. It only notices things and calls `record`; sending is the attempt page's job.
 
-export function useIntegrityRecorder({ attemptId, s, record, onReturn }: {
+export function useIntegrityRecorder({ attemptId, s, record, onReturn, question }: {
   attemptId: string; s: AttemptIntegrity | null;
+  /** The question on screen (1-based), stored when the student leaves. */
+  question: () => number;
   record: (e: Omit<PendingEvent, 'id'>) => void;
   /** Called when the student comes back; `counts` says whether it used up a leave. */
   onReturn: (counts: boolean) => void;
@@ -215,14 +217,15 @@ export function useIntegrityRecorder({ attemptId, s, record, onReturn }: {
   const enabled = Boolean(s);
   const recordRef = useRef(record); recordRef.current = record;
   const returnRef = useRef(onReturn); returnRef.current = onReturn;
+  const questionRef = useRef(question); questionRef.current = question;
 
   const finishLeave = useCallback((raw: string | null) => {
     if (!raw) return;
     try { localStorage.removeItem(leftKey); } catch { /* ignore */ }
-    let left: { at: number; offline: boolean };
+    let left: { at: number; offline: boolean; q?: number };
     try { left = JSON.parse(raw) as typeof left; } catch { return; }
     const seconds = Math.max(0, Math.round((Date.now() - left.at) / 1000));
-    recordRef.current({ type: 'left', at: new Date(left.at).toISOString(), seconds, offline: left.offline });
+    recordRef.current({ type: 'left', at: new Date(left.at).toISOString(), seconds, offline: left.offline, ...(left.q ? { q: left.q } : {}) });
     returnRef.current(!left.offline && seconds >= SHORT_LEAVE_SECONDS);
   }, [leftKey]);
 
@@ -245,7 +248,7 @@ export function useIntegrityRecorder({ attemptId, s, record, onReturn }: {
     const onVis = () => {
       if (document.visibilityState === 'hidden') {
         lastHide.current = Date.now();
-        try { localStorage.setItem(leftKey, JSON.stringify({ at: Date.now(), offline: !navigator.onLine })); } catch { /* ignore */ }
+        try { localStorage.setItem(leftKey, JSON.stringify({ at: Date.now(), offline: !navigator.onLine, q: questionRef.current() })); } catch { /* ignore */ }
         if (s?.hide_on_leave) setAway(true);
       } else {
         let raw: string | null = null;

@@ -7,9 +7,12 @@ import { supabase, unwrap } from '@/lib/supabase';
 import { fmtDate } from '@/lib/dates';
 import { cn } from '@/lib/utils';
 import { useFeature } from '@/lib/features';
+import { PenaltyNote, penaltyText, type PenaltyNoteItem } from '@/features/assessments/penalties';
 
 const PAGE = 20;
-type Row = { row_key: string; kind: string; item_id: string; title: string; group_id: string | null; group_name: string | null; score: number | null; max_score: number | null; pct: number | null; absent: boolean; class_average: number | null; graded_at: string; link: string; attempts: { no: number; pct: number | null; at: string | null; not_counted: boolean }[] | null };
+type Row = { row_key: string; kind: string; item_id: string; title: string; group_id: string | null; group_name: string | null; score: number | null; max_score: number | null; pct: number | null; absent: boolean; class_average: number | null; graded_at: string; link: string; attempts: { no: number; pct: number | null; at: string | null; not_counted: boolean; penalties?: PenaltyNoteItem[] | null }[] | null;
+  /** 1.8d: penalties in force on the attempt shown as this row's score. */
+  penalty?: PenaltyNoteItem[] | null };
 
 // Validated categorical palette (light / dark), assigned in fixed order by course name — never cycled.
 const SERIES = [
@@ -105,12 +108,14 @@ function HistoryRow({ r, color }: { r: Row; color?: string }) {
                 {t.at && <span>· {fmtDate(t.at)}</span>}
                 {t.no === bestNo && <Badge tone="green">Best — counts</Badge>}
                 {t.not_counted && <Badge tone="amber">Not counted</Badge>}
+                {t.penalties?.map((p, k) => <Badge key={k} tone="red">{penaltyText(p)}</Badge>)}
               </li>
             ))}
           </ul>
         </details>
       </>
-    ) : <RowLink r={r} pct={pct} color={color} />}</li>
+    ) : <RowLink r={r} pct={pct} color={color} />}
+    <PenaltyNote penalties={r.penalty} className="px-4 pb-3 pl-9" /></li>
   );
 }
 

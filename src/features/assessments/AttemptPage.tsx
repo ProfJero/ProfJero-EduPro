@@ -9,6 +9,7 @@ import { fmtDateTime } from '@/lib/dates';
 import { env } from '@/lib/env';
 import { useFeature } from '@/lib/features';
 import { FullscreenPrompt, HiddenQuestions, IntegrityTimeline, LeaveWarning, newId, useIntegrityRecorder, Watermark, type AttemptEvent, type AttemptIntegrity, type PendingEvent } from './integrity';
+import { PenaltyNote, type Penalty } from './penalties';
 
 export type AttemptQuestion = {
   id: string; type: string; prompt: string; marks: number; options: { id: string; label: string }[];
@@ -19,7 +20,9 @@ export type AttemptPayload = {
   attempt: { id: string; status: string; attempt_no: number; started_at: string; deadline_at: string | null; submitted_at: string | null; auto_submitted: boolean; user_id: string; learner_name: string; not_counted?: boolean; void?: boolean; auto_reason?: 'leave_limit' | null };
   assessment: { id: string; title: string; instructions: string; kind: string; pass_mark_pct: number; max_attempts: number; closes_at: string | null; results_visibility: string; course_id: string | null; class_id: string | null };
   server_now: string; released: boolean; is_manager: boolean; questions: AttemptQuestion[];
-  result: { score: number; max_score: number; percentage: number; passed: boolean; pending_manual: boolean; not_counted?: boolean } | null;
+  result: { score: number; max_score: number; percentage: number; passed: boolean; pending_manual: boolean; not_counted?: boolean; raw_score?: number | null } | null;
+  /** 1.8d: penalties on this attempt (the student's own; managers also see undone ones). */
+  penalties?: Penalty[];
   /** 1.8a: the student's own settings and leave count (only while quiz integrity is on). */
   integrity?: AttemptIntegrity;
   /** 1.8a: the timeline, for the class's teachers and admins only. */
@@ -51,6 +54,7 @@ function TakeAttempt({ payload }: { payload: AttemptPayload }) {
   const { attempt, assessment, questions } = payload;
   const [answers, setAnswers] = useState<Record<string, Record<string, unknown>>>(() => Object.fromEntries(questions.map((q) => [q.id, q.response ?? {}])));
   const [i, setI] = useState(0);
+  const iRef = useRef(0); iRef.current = i;
   const [flags, setFlags] = useState<Set<string>>(new Set());
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [confirm, setConfirm] = useState(false);
@@ -79,7 +83,7 @@ function TakeAttempt({ payload }: { payload: AttemptPayload }) {
   const forget = () => { for (const k of [storeKey, eventsKey, `pje:left:${attempt.id}`, `pje:seen:${attempt.id}`]) { try { localStorage.removeItem(k); } catch { /* ignore */ } } };
   const record = (e: Omit<PendingEvent, 'id'>) => {
     if (!integ) return;
-    events.current = [...events.current, { id: newId(), ...e }].slice(-200);
+    events.current = [...events.current, { id: newId(), q: iRef.current + 1, ...e }].slice(-200);
     persistEvents();
   };
   const endOffline = () => {
@@ -136,7 +140,7 @@ function TakeAttempt({ payload }: { payload: AttemptPayload }) {
   };
 
   const rec = useIntegrityRecorder({
-    attemptId: attempt.id, s: integ, record,
+    attemptId: attempt.id, s: integ, record, question: () => iRef.current + 1,
     onReturn: (counts) => {
       if (counts) { setLeaves((l) => l + 1); setWarn(true); }
       void flushAll();
@@ -174,7 +178,8 @@ function TakeAttempt({ payload }: { payload: AttemptPayload }) {
       } catch { /* the local copy is restored next time */ }
     };
     // Back online: send what was kept on the phone straight away.
-    const onOnline = () => { setOnline(true); void flushAll(); };
+    // The connection-lost note is recorded here too, so it is kept even when no answers were waiting to be sent.
+    const onOnline = () => { setOnline(true); endOffline(); void flushAll(); };
     const onOffline = () => { setOnline(false); if (offlineSince.current == null) offlineSince.current = Date.now(); };
     const safety = setInterval(() => { if (Object.keys(pending.current).length || events.current.length) void flushAll(); }, 60_000);
     document.addEventListener('visibilitychange', onHide);
@@ -404,6 +409,7 @@ function QuestionInput({ q, value, onChange, readOnly }: { q: AttemptQuestion; v
 export function AttemptReview({ payload, back, grader }: { payload: AttemptPayload; back: { to: string; label: string }; grader?: React.ReactNode }) {
   const { attempt, assessment, result, released, questions } = payload;
   const integrityVisible = useFeature('quiz_integrity').visible;
+  const activePenalties = (payload.penalties ?? []).filter((p) => !p.undone_at);
   return (
     <div className="mx-auto max-w-4xl space-y-6">
       <PageHeader back={back} eyebrow={`Attempt ${attempt.attempt_no}${payload.is_manager ? ` · ${attempt.learner_name}` : ''}`} title={assessment.title}
@@ -411,6 +417,7 @@ export function AttemptReview({ payload, back, grader }: { payload: AttemptPaylo
       {payload.is_manager && payload.events && (payload.events.length > 0 || integrityVisible) && <IntegrityTimeline events={payload.events} />}
       {attempt.not_counted && <Alert tone="warning" title="This attempt is not counted">Your teacher kept it for the record but left it out of your score and best attempt.</Alert>}
       {attempt.void && <Alert tone="info" title="Closed by your teacher">This attempt was closed without a score.</Alert>}
+      {activePenalties.length > 0 && <Alert tone="error" title={payload.is_manager ? 'Penalties on this attempt' : 'Your teacher gave a penalty on this attempt'}><PenaltyNote penalties={activePenalties} /></Alert>}
       {!released ? (
         <Alert tone="info" title="Submitted — results not released yet">{assessment.results_visibility === 'after_close' ? `Results are released after the assessment closes${assessment.closes_at ? ` (${fmtDateTime(assessment.closes_at)})` : ''}.` : 'Your teacher will release results after marking.'}</Alert>
       ) : result && (
@@ -420,6 +427,7 @@ export function AttemptReview({ payload, back, grader }: { payload: AttemptPaylo
             <div>
               <p className="text-xl font-extrabold">{result.pending_manual ? 'Awaiting teacher marking' : result.passed ? 'Passed 🎉' : 'Not passed yet'}</p>
               <p className="text-ink-600">Score {Number(result.score)} / {Number(result.max_score)} · pass mark {Number(assessment.pass_mark_pct)}%</p>
+              {result.raw_score != null && <p className="text-sm text-red-700" data-testid="raw-score">Marked {Number(result.raw_score)} / {Number(result.max_score)} before the penalty</p>}
             </div>
             {!payload.is_manager && <Link to={`/learn/assessments/${assessment.id}`} className="ml-auto text-sm font-semibold text-brand-700">Back to assessment</Link>}
           </CardBody>

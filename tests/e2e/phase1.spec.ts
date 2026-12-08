@@ -265,3 +265,95 @@ test('1.8a Quiz integrity: notice, watermark, short and long leaves, blocked cop
   await db.end();
   await sc.close(); await tc.close();
 });
+
+test('1.8d Flag details and penalties: plain-language flags with question numbers, a penalty with a reason, the student sees it, undo', async ({ browser }) => {
+  const QUIZ = '00000000-0000-4000-e18e-000000000001';
+  const Q1 = '00000000-0000-4000-e18e-000000000011'; const Q2 = '00000000-0000-4000-e18e-000000000012';
+  const pg = (await import('pg')).default;
+  const db = new pg.Client({ connectionString: process.env.DB_URL ?? 'postgresql://postgres:postgres@127.0.0.1:54322/postgres' });
+  await db.connect();
+  await db.query(`
+    insert into public.question_banks (id, title, owner_id) values ('00000000-0000-4000-e18e-000000000002', 'E2E penalty bank', '00000000-0000-4000-a000-000000000006');
+    insert into public.questions (id, bank_id, type, prompt, marks) values ('${Q1}', '00000000-0000-4000-e18e-000000000002', 'short_answer', 'What is 5 + 5?', 2), ('${Q2}', '00000000-0000-4000-e18e-000000000002', 'short_answer', 'What is 7 + 7?', 2);
+    insert into public.question_answer_keys (question_id, answer) values ('${Q1}', '{"accepted": ["10"]}'), ('${Q2}', '{"accepted": ["14"]}');
+    insert into public.assessments (id, title, class_id, status, max_attempts, duration_minutes, closes_at, results_visibility, created_by, integrity)
+      values ('${QUIZ}', 'Penalty quiz (E2E)', '00000000-0000-4000-c000-000000000010', 'published', 2, 20, now() + interval '1 day', 'immediate', '00000000-0000-4000-a000-000000000006', '{"leave_limit": 3}');
+    insert into public.assessment_questions (assessment_id, question_id, position) values ('${QUIZ}', '${Q1}', 0), ('${QUIZ}', '${Q2}', 1);
+    update public.platform_settings set value = 'true' where key = 'features.quiz_integrity';`);
+
+  // The student, on a phone: answers both, leaves for 45 seconds on question 2, loses the connection briefly.
+  const sc = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const s = await sc.newPage();
+  const { login } = await import('./helpers');
+  await login(s, 'student@profjero.test');
+  await s.goto(`/learn/assessments/${QUIZ}`);
+  await s.getByRole('button', { name: 'Start assessment' }).click();
+  await expect(s).toHaveURL(/\/learn\/assessments\/attempt\//);
+  const attemptId = s.url().split('/').pop()!;
+  await s.getByPlaceholder('Type your answer').fill('10');
+  await s.getByRole('button', { name: 'Next' }).click();
+  await s.getByPlaceholder('Type your answer').fill('14');
+  const setVisibility = (state: 'hidden' | 'visible') => s.evaluate((st) => {
+    Object.defineProperty(document, 'visibilityState', { value: st, configurable: true });
+    Object.defineProperty(document, 'hidden', { value: st === 'hidden', configurable: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, state);
+  await setVisibility('hidden');
+  await s.evaluate((id) => { const k = `pje:left:${id}`; const v = JSON.parse(localStorage.getItem(k)!); v.at -= 45_000; localStorage.setItem(k, JSON.stringify(v)); }, attemptId);
+  await setVisibility('visible');
+  await s.getByTestId('back-to-quiz').click();
+  await sc.setOffline(true);
+  await s.getByRole('button', { name: 'Previous' }).click();
+  await expect(s.getByTestId('offline-note')).toBeVisible();
+  await s.waitForTimeout(2000);
+  await sc.setOffline(false);
+  await expect(s.getByTestId('offline-note')).toHaveCount(0);
+  await s.getByRole('button', { name: 'Submit' }).first().click();
+  await s.getByRole('button', { name: 'Submit now' }).click();
+  await expect(s.getByText('Score 4 / 4')).toBeVisible();
+  await expect.poll(async () => (await db.query(`select count(*)::int n from public.attempt_events where attempt_id = $1 and type = 'offline'`, [attemptId])).rows[0].n, { timeout: 15_000 }).toBe(1);
+
+  // The teacher opens the flag details from Results.
+  const { page: t, ctx: tc } = await asUser(browser, 'schoolteacher@profjero.test');
+  await t.goto(`/teach/assessments/${QUIZ}?tab=results`);
+  await t.getByTestId('open-flags').first().click();
+  const d = t.getByTestId('flag-details');
+  await expect(d).toContainText(/Left the quiz at \d{1,2}:\d{2}.* for 45 seconds, on question 2/);
+  await expect(t.getByTestId('flag-totals')).toContainText('1flag');
+  await expect(t.getByTestId('flag-network')).toContainText('Network issues — not the student’s fault');
+  await expect(t.getByTestId('flag-network')).toContainText(/Connection lost at/);
+
+  // Penalty: deduct 1 mark for the flagged leave, with a reason.
+  await t.getByTestId('give-penalty').click();
+  await expect(t.getByTestId('penalty-submit')).toBeDisabled();
+  await d.getByRole('checkbox', { name: /Left the quiz at/ }).check();
+  await t.getByTestId('penalty-marks').fill('1');
+  await t.getByTestId('penalty-reason').fill('Left the quiz for 45 seconds during question 2');
+  await t.getByTestId('penalty-submit').click();
+  await expect(t.getByTestId('penalty-list')).toContainText('1 mark deducted');
+  await expect(t.getByTestId('flag-score')).toContainText('3/4');
+  await expect(t.getByTestId('flag-score')).toContainText('marked 4/4 before penalties');
+
+  // The student sees the penalty and the reason beside the score, and in the attempts list.
+  await s.goto(`/learn/assessments/attempt/${attemptId}`);
+  await expect(s.getByText('Score 3 / 4')).toBeVisible();
+  await expect(s.getByTestId('raw-score')).toContainText('Marked 4 / 4 before the penalty');
+  await expect(s.getByTestId('penalty-note').first()).toContainText('1 mark deducted — Left the quiz for 45 seconds during question 2');
+  await s.goto(`/learn/assessments/${QUIZ}`);
+  await expect(s.getByTestId('penalty-note')).toContainText('1 mark deducted');
+
+  // Undo needs a reason; the score goes back.
+  await t.getByTestId('undo-penalty').click();
+  await expect(t.getByTestId('undo-submit')).toBeDisabled();
+  await t.getByTestId('undo-reason').fill('Spoke with Kofi: a phone call came in');
+  await t.getByTestId('undo-submit').click();
+  await expect(t.getByTestId('penalty-list')).toContainText('Undone by');
+  await expect(t.getByTestId('flag-score')).toContainText('4/4');
+  const { rows: [n] } = await db.query(`select count(*) filter (where type = 'penalty')::int a, count(*) filter (where type = 'penalty_undone')::int u
+    from public.notifications where user_id = '00000000-0000-4000-a000-000000000007' and data ->> 'attempt_id' = $1`, [attemptId]);
+  expect(n).toEqual({ a: 1, u: 1 });
+
+  await db.query(`update public.platform_settings set value = 'false' where key = 'features.quiz_integrity'`);
+  await db.end();
+  await sc.close(); await tc.close();
+});
