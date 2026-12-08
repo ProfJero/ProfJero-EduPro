@@ -1,0 +1,29 @@
+import { usePublicSettings } from '@/features/administration/settings';
+import { useAuth } from '@/features/authentication/AuthProvider';
+
+/** Phase 1+ feature switches (`features.<name>` in platform_settings, off by default).
+ *  They arrive with my_context, so checking one costs no extra request. */
+export const FEATURES = {
+  computing_sims: { name: 'Computing Lab', task: '1.5', description: 'Logic gates, the Fetch–Decode–Execute–Store cycle and a number converter. Runs on the phone; no data stored.' },
+} as const;
+export type FeatureName = keyof typeof FEATURES;
+
+/** `on`: everyone sees it. `preview`: off for learners, but platform admins can open it to review. */
+const KEY = 'pj-features';
+function remembered(): Record<string, boolean> {
+  try { return JSON.parse(localStorage.getItem(KEY) ?? '{}') as Record<string, boolean>; } catch { return {}; }
+}
+function remember(name: string, on: boolean) {
+  try { const all = remembered(); if (all[name] !== on) localStorage.setItem(KEY, JSON.stringify({ ...all, [name]: on })); } catch { /* storage blocked */ }
+}
+
+export function useFeature(name: FeatureName) {
+  const { data, isLoading } = usePublicSettings();
+  const { isAdmin } = useAuth();
+  const key = `features.${name}`;
+  // Offline the settings can't load, so fall back to the last value this device saw (labs work offline).
+  const known = data && key in data ? data[key] === true : undefined;
+  if (known !== undefined) remember(name, known);
+  const on = known ?? (!data ? remembered()[name] === true : false);
+  return { on, preview: !on && isAdmin, visible: on || isAdmin, loading: isLoading };
+}

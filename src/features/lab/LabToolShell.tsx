@@ -1,4 +1,5 @@
-import type { ReactNode } from 'react';
+import { useEffect, type ReactNode } from 'react';
+import { warmOfflineCache } from '@/lib/offlineWarm';
 import { Link } from 'react-router-dom';
 import { cn } from '@/lib/utils';
 import { PageHeader } from '@/components/ui';
@@ -7,6 +8,7 @@ import { LAB_TOOLS, type LabKind } from './catalog';
 /** Shared layout for science/math labs: tool switcher + workspace. */
 export function LabToolShell({ lab, tool, title, description, children }: { lab: LabKind; tool: string; title: string; description: string; children: ReactNode }) {
   const tools = LAB_TOOLS.filter((t) => t.lab === lab);
+  useEffect(() => { warmOfflineCache(); }, []); // labs open offline after the first visit
   const current = tools.find((t) => t.id === tool);
   return (
     <div className="space-y-5">

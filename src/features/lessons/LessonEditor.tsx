@@ -10,6 +10,7 @@ import { fmtDateTime, fromNow } from '@/lib/dates';
 import { cn, errorMessage } from '@/lib/utils';
 import { MediaPicker } from '@/features/media/MediaPicker';
 import { LAB_TOOLS } from '@/features/lab/catalog';
+import { useFeature } from '@/lib/features';
 import { BlockRenderer } from './BlockRenderer';
 import { BLOCK_TYPES, blockMeta, EMBED_HOSTS, newBlock, validateBlocks, type BlockType, type LessonBlock } from './blocks';
 
@@ -176,6 +177,7 @@ function BlockEditor({ block, courseId, onChange }: { block: LessonBlock; course
   const c = block.content;
   const set = (k: string, v: unknown) => onChange({ ...c, [k]: v });
   const s = (k: string) => (typeof c[k] === 'string' ? (c[k] as string) : '');
+  const computingLab = useFeature('computing_sims');
 
   switch (block.type) {
     case 'heading':
@@ -225,7 +227,7 @@ function BlockEditor({ block, courseId, onChange }: { block: LessonBlock; course
         <div className="space-y-3">
           <div className="grid gap-3 sm:grid-cols-2">
             <Select aria-label="Lab" value={s('lab') || 'code'} onChange={(e) => onChange({ ...c, lab: e.target.value, tool: LAB_TOOLS.filter((t) => t.lab === e.target.value)[0]?.id })}>
-              <option value="code">Code Lab</option><option value="science">Science Lab</option><option value="math">Math Lab</option>
+              <option value="code">Code Lab</option><option value="science">Science Lab</option><option value="math">Math Lab</option>{(computingLab.visible || s('lab') === 'computing') && <option value="computing">Computing Lab</option>}
             </Select>
             <Select aria-label="Tool" value={s('tool')} onChange={(e) => set('tool', e.target.value)}>
               {LAB_TOOLS.filter((t) => t.lab === (s('lab') || 'code')).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}

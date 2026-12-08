@@ -147,6 +147,7 @@ const CodeLab = L(() => import('@/features/lab/code/CodeLab'), 'CodeLabPage');
 const SharedProject = L(() => import('@/features/lab/code/CodeLab'), 'SharedProjectPage');
 const ScienceLab = L(() => import('@/features/lab/science/ScienceLab'), 'ScienceLab');
 const MathLab = L(() => import('@/features/lab/math/MathLab'), 'MathLab');
+const ComputingLab = L(() => import('@/features/lab/computing/ComputingLab'), 'ComputingLab');
 const AdminCurriculum = L(() => import('@/features/administration/AdminCurriculum'), 'AdminCurriculum');
 const AdminArena = L(() => import('@/features/administration/AdminArena'), 'AdminArena');
 const AdminIntegrations = L(() => import('@/features/administration/AdminIntegrations'), 'AdminIntegrations');
@@ -228,6 +229,8 @@ export function App() {
                   <Route path="lab/code/:projectId" element={<CodeLab />} />
                   <Route path="lab/science" element={<ScienceLab />} />
                   <Route path="lab/science/:tool" element={<ScienceLab />} />
+                  <Route path="lab/computing" element={<ComputingLab />} />
+                  <Route path="lab/computing/:tool" element={<ComputingLab />} />
                   <Route path="lab/math" element={<MathLab />} />
                   <Route path="lab/math/:tool" element={<MathLab />} />
                   <Route path="integrations/:provider/done" element={<OAuthDone />} />

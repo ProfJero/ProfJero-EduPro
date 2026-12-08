@@ -5,6 +5,7 @@ import { Alert, Badge, Button, Card, CardBody, ConfirmDialog, Input, LoadingBloc
 import { supabase, unwrap } from '@/lib/supabase';
 import { cn, errorMessage } from '@/lib/utils';
 import { LIMIT_FEATURES, type LimitFeature } from './limitsRegistry';
+import { FEATURES, type FeatureName } from '@/lib/features';
 
 type Values = Record<string, number | boolean>;
 type Usage = { day: string; metrics: Record<string, { today: number; week: number; users_today: number; at_limit: number }>; ai: { today: number; week: number; tokens_week: number; users_today: number }; notifications_today: number };
@@ -41,6 +42,8 @@ export function AdminLimits() {
           <Stat label="Notifications today" value={usage.data.notifications_today} sub={`${usage.data.metrics.push?.today ?? 0} sent to phones`} />
         </div>
       )}
+      <NewFeatures />
+      <h2 className="pt-2 text-lg font-extrabold">Costly features</h2>
       <div className="grid gap-4 xl:grid-cols-2">
         {LIMIT_FEATURES.map((f) => <FeatureCard key={f.id} f={f} value={current(f)} usage={f.usageMetric === 'ai' ? (usage.data?.ai ? { today: usage.data.ai.today, week: usage.data.ai.week, users_today: usage.data.ai.users_today, at_limit: 0 } : undefined) : usage.data?.metrics[f.usageMetric ?? '']}
           saving={save.isPending && save.variables?.id === f.id} onSave={(value) => save.mutate({ id: f.id, value }, { onSuccess: () => toast.success(`${f.name} saved`) })} />)}
@@ -119,6 +122,42 @@ function FeatureCard({ f, value, usage, saving, onSave }: { f: LimitFeature; val
           {!isDefault && <Button size="sm" variant="ghost" leftIcon={<RotateCcw className="h-3.5 w-3.5" />} onClick={() => { setDraft(f.defaults); onSave(f.defaults); }}>Defaults</Button>}
           {f.fields.length > 0 && <Button size="sm" disabled={!dirty || Boolean(invalid)} loading={saving} onClick={() => onSave(Object.fromEntries(Object.entries(draft).map(([k, v]) => [k, typeof v === 'boolean' ? v : Number(v)])))}>Save</Button>}
         </div>
+      </CardBody>
+    </Card>
+  );
+}
+
+/** Phase 1+ feature flags: off by default; switch on after reviewing on staging. */
+function NewFeatures() {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const flags = useQuery({
+    queryKey: ['feature-flags'],
+    queryFn: async () => Object.fromEntries(unwrap(await supabase.from('platform_settings').select('key, value').like('key', 'features.%')).map((r) => [r.key.slice(9), r.value === true])) as Record<string, boolean>,
+  });
+  const save = useMutation({
+    mutationFn: async (v: { name: string; on: boolean }) => unwrap(await supabase.from('platform_settings').upsert({ key: `features.${v.name}`, value: v.on as never, is_public: true, description: `Phase ${FEATURES[v.name as FeatureName].task} · ${FEATURES[v.name as FeatureName].name}` })),
+    onMutate: (v) => { const prev = qc.getQueryData<Record<string, boolean>>(['feature-flags']); qc.setQueryData(['feature-flags'], { ...prev, [v.name]: v.on }); return { prev }; },
+    onSuccess: (_d, v) => { void qc.invalidateQueries({ queryKey: ['feature-flags'] }); void qc.invalidateQueries({ queryKey: ['public-settings'] }); void qc.invalidateQueries({ queryKey: ['my-context'] }); toast.success(`${FEATURES[v.name as FeatureName].name} ${v.on ? 'switched on for everyone' : 'switched off'}`); },
+    onError: (e, _v, ctx) => { qc.setQueryData(['feature-flags'], ctx?.prev); toast.error('Not saved', errorMessage(e)); },
+  });
+  return (
+    <Card>
+      <CardBody className="space-y-3">
+        <div><h2 className="text-lg font-extrabold">New features</h2><p className="text-sm text-ink-600">New features stay hidden from learners and teachers until you switch them on here. Platform admins can preview them while they are off.</p></div>
+        <ul className="divide-y divide-ink-100">{(Object.keys(FEATURES) as FeatureName[]).map((name) => {
+          const f = FEATURES[name]; const on = flags.data?.[name] === true;
+          return (
+            <li key={name} className="flex flex-wrap items-center gap-3 py-3">
+              <div className="min-w-0 flex-1"><p className="font-bold">{f.name} <Badge className="ml-1">Task {f.task}</Badge> {on ? <Badge tone="green">On</Badge> : <Badge>Off</Badge>}</p><p className="text-sm text-ink-600">{f.description}</p></div>
+              <label className="relative inline-flex cursor-pointer items-center" aria-label={`${f.name} on or off`}>
+                <input type="checkbox" className="peer sr-only" checked={on} disabled={flags.isLoading} onChange={(e) => save.mutate({ name, on: e.target.checked })} data-testid={`feature-${name}`} />
+                <span className="h-7 w-12 rounded-full bg-ink-300 transition peer-checked:bg-growth-600 peer-focus-visible:ring-2 peer-focus-visible:ring-brand-300" />
+                <span className="absolute left-1 h-5 w-5 rounded-full bg-white shadow transition peer-checked:translate-x-5" />
+              </label>
+            </li>
+          );
+        })}</ul>
       </CardBody>
     </Card>
   );

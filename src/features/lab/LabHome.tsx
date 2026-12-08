@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowRight, Code2, ExternalLink, FlaskConical, Sigma, Swords, WifiOff } from 'lucide-react';
+import { ArrowRight, Code2, Cpu, ExternalLink, FlaskConical, Sigma, Swords, WifiOff } from 'lucide-react';
+import { useFeature } from '@/lib/features';
 import { Badge, Card, CardBody, PageHeader } from '@/components/ui';
 import { supabase, unwrap } from '@/lib/supabase';
 import { fromNow } from '@/lib/dates';
@@ -11,10 +12,13 @@ const LABS = [
   { kind: 'code', title: 'Code Lab', icon: Code2, to: '/lab/code', color: 'from-teal-600 to-ink-950', text: 'A VS Code-grade editor with Emmet, snippets and IntelliSense. Run Python, JavaScript, TypeScript, SQL and web projects instantly — C, C++, Java and more on the server.' },
   { kind: 'science', title: 'Science Lab', icon: FlaskConical, to: '/lab/science', color: 'from-growth-600 to-board-900', text: 'Virtual experiments: circuits, projectiles, pendulums, titration, the periodic table and buoyancy.' },
   { kind: 'math', title: 'Math Lab', icon: Sigma, to: '/lab/math', color: 'from-brand-600 to-ink-950', text: 'Graph functions, solve equations step by step, explore triangles, fractions, statistics and probability.' },
+  { kind: 'computing', title: 'Computing Lab', icon: Cpu, to: '/lab/computing', color: 'from-violet-600 to-ink-950', text: 'Logic gates, the Fetch–Decode–Execute–Store cycle and number systems — with the working shown.' },
 ] as const;
 
 export function LabHome() {
   const { user } = useAuth();
+  const computing = useFeature('computing_sims');
+  const labs = LABS.filter((l) => l.kind !== 'computing' || computing.visible);
   const projects = useQuery({
     queryKey: ['lab-projects-home', user?.id], enabled: Boolean(user),
     queryFn: async () => unwrap(await supabase.from('lab_projects').select('id, title, language, updated_at').eq('owner_id', user!.id).order('updated_at', { ascending: false }).limit(6)),
@@ -22,12 +26,12 @@ export function LabHome() {
   return (
     <div className="space-y-8">
       <PageHeader eyebrow="EduLab" title="Practical learning and experimentation" description="Coding playgrounds, simulations, virtual activities and practical challenges — learn by doing." />
-      <div className="grid gap-5 lg:grid-cols-3">
-        {LABS.map((l) => (
+      <div className={`grid gap-5 ${labs.length === 4 ? 'md:grid-cols-2 xl:grid-cols-4' : 'lg:grid-cols-3'}`}>
+        {labs.map((l) => (
           <Link key={l.kind} to={l.to} className="group card overflow-hidden transition hover:-translate-y-0.5 hover:shadow-[var(--shadow-lift)]">
             <div className={`flex h-28 items-end bg-gradient-to-br p-5 text-white ${l.color}`}><l.icon className="h-9 w-9 opacity-90" /></div>
             <div className="p-5">
-              <h2 className="flex items-center justify-between text-lg font-extrabold">{l.title}<ArrowRight className="h-5 w-5 text-ink-400 transition group-hover:translate-x-1 group-hover:text-brand-600" /></h2>
+              <h2 className="flex items-center justify-between text-lg font-extrabold">{l.title}{l.kind === 'computing' && computing.preview && <span className="ml-2 rounded-full bg-sun-100 px-2 py-0.5 text-xs font-bold text-sun-800">Preview</span>}<ArrowRight className="h-5 w-5 text-ink-400 transition group-hover:translate-x-1 group-hover:text-brand-600" /></h2>
               <p className="mt-1.5 text-sm text-ink-600">{l.text}</p>
               <div className="mt-3 flex flex-wrap gap-1.5">{LAB_TOOLS.filter((t) => t.lab === l.kind).slice(0, 6).map((t) => <Badge key={t.id}>{t.name}</Badge>)}</div>
             </div>
