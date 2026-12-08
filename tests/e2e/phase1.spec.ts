@@ -553,3 +553,97 @@ test('1.9d Learner lists on a phone: 25 assignments a page, the page kept in the
   await db.query(`delete from public.assignments where title like 'Homework __' and class_id = '${CLASS}'`);
   await db.end();
 });
+
+test('Marking: Results filtered to "Needs marking", answers to mark shown first, then on to the next student', async ({ browser }) => {
+  const QUIZ = '00000000-0000-4000-e1a1-000000000001'; const BANK = '00000000-0000-4000-e1a1-000000000002';
+  const Q1 = '00000000-0000-4000-e1a1-000000000011'; const Q2 = '00000000-0000-4000-e1a1-000000000012'; const Q3 = '00000000-0000-4000-e1a1-000000000013';
+  const EFUA = '00000000-0000-4000-a000-000000000004'; const KOFI = '00000000-0000-4000-a000-000000000007';
+  const A_EFUA = '00000000-0000-4000-e1a1-0000000000e1'; const A_KOFI = '00000000-0000-4000-e1a1-0000000000e2';
+  const pg = (await import('pg')).default;
+  const db = new pg.Client({ connectionString: process.env.DB_URL ?? 'postgresql://postgres:postgres@127.0.0.1:54322/postgres' });
+  await db.connect();
+  await db.query(`
+    set session_replication_role = replica; -- fixture rows only
+    insert into public.class_enrolments (class_id, user_id) values ('00000000-0000-4000-c000-000000000010', '${EFUA}') on conflict do nothing;
+    insert into public.question_banks (id, title, owner_id) values ('${BANK}', 'Marking bank', '00000000-0000-4000-a000-000000000006');
+    insert into public.questions (id, bank_id, type, prompt) values ('${Q1}', '${BANK}', 'short_answer', 'What is 2 + 2?'),
+      ('${Q2}', '${BANK}', 'essay', 'Explain what a CPU does.'), ('${Q3}', '${BANK}', 'essay', 'Explain what RAM is for.');
+    insert into public.question_answer_keys (question_id, answer) values ('${Q1}', '{"accepted": ["4"]}');
+    insert into public.assessments (id, title, class_id, status, max_attempts, closes_at, results_visibility, created_by)
+      values ('${QUIZ}', 'Marking quiz (E2E)', '00000000-0000-4000-c000-000000000010', 'published', 1, now() + interval '1 day', 'manual', '00000000-0000-4000-a000-000000000006');
+    insert into public.assessment_questions (assessment_id, question_id, position) values ('${QUIZ}', '${Q1}', 0), ('${QUIZ}', '${Q2}', 1), ('${QUIZ}', '${Q3}', 2);
+    insert into public.assessment_attempts (id, assessment_id, user_id, attempt_no, status, question_order, started_at, submitted_at) values
+      ('${A_EFUA}', '${QUIZ}', '${EFUA}', 1, 'submitted', array['${Q1}', '${Q2}', '${Q3}']::uuid[], now() - interval '5 hours', now() - interval '4 hours'),
+      ('${A_KOFI}', '${QUIZ}', '${KOFI}', 1, 'submitted', array['${Q1}', '${Q2}', '${Q3}']::uuid[], now() - interval '2 hours', now() - interval '1 hour');
+    insert into public.attempt_answers (attempt_id, question_id, response, is_correct, awarded_marks, needs_manual)
+      select a, q, r, c, m, n from (values
+        ('${A_EFUA}'::uuid, '${Q1}'::uuid, '{"text":"4"}'::jsonb, true, 1, false), ('${A_EFUA}', '${Q2}', '{"text":"It runs instructions."}', null, null, true), ('${A_EFUA}', '${Q3}', '{"text":"Short-term memory."}', null, null, true),
+        ('${A_KOFI}', '${Q1}', '{"text":"4"}', true, 1, false), ('${A_KOFI}', '${Q2}', '{"text":"The brain."}', null, null, true), ('${A_KOFI}', '${Q3}', '{"text":"Memory."}', null, null, true)) v(a, q, r, c, m, n);
+    insert into public.assessment_results (attempt_id, assessment_id, user_id, score, max_score, percentage, passed, pending_manual) values
+      ('${A_EFUA}', '${QUIZ}', '${EFUA}', 1, 3, 33.33, false, true), ('${A_KOFI}', '${QUIZ}', '${KOFI}', 1, 3, 33.33, false, true);
+    set session_replication_role = origin;`);
+  const efua = (await db.query(`select private.display_name($1) n`, [EFUA])).rows[0].n as string;
+
+  const { page: t, ctx } = await asUser(browser, 'schoolteacher@profjero.test');
+  await t.setViewportSize({ width: 390, height: 844 });
+  await t.goto(`/teach/assessments/${QUIZ}?tab=results`);
+  await t.getByRole('combobox', { name: 'Show' }).selectOption('marking');
+  await expect(t).toHaveURL(/[?&]show=marking/);
+  // Efua has waited longest, so she is first.
+  const mark = t.getByRole('link', { name: 'Mark' }).locator('visible=true');
+  await expect(mark).toHaveCount(2);
+  await mark.first().click();
+  await expect(t).toHaveURL(new RegExp(`/teach/attempts/${A_EFUA}`));
+  await expect(t.getByText(efua).first()).toBeVisible();
+  await expect(t.getByTestId('to-mark-heading')).toHaveText('To mark (2)');
+  await expect(t.getByTestId('marking-bar')).toContainText('2 answers to mark');
+  // The answers to mark come first, with their numbers from the paper.
+  await expect(t.getByText(/^Question \d+ ·/).first()).toContainText('Question 2');
+  await t.getByLabel(/Marks \(max/).first().fill('1');
+  await t.getByRole('button', { name: 'Save mark' }).first().click();
+  await expect(t.getByTestId('to-mark-heading')).toHaveText('To mark (1)');
+  await expect(t.getByText(/^Question \d+ ·/).first()).toContainText('Question 3');
+  await t.getByLabel(/Marks \(max/).first().fill('1');
+  await t.getByRole('button', { name: 'Save mark' }).first().click();
+  await expect(t.getByTestId('marking-bar')).toContainText('Every answer on this attempt is marked');
+  await expect(t.getByTestId('to-mark-heading')).toHaveCount(0);
+  await t.getByRole('button', { name: 'Next student to mark' }).click();
+  await expect(t).toHaveURL(new RegExp(`/teach/attempts/${A_KOFI}`));
+  await expect(t.getByTestId('to-mark-heading')).toHaveText('To mark (2)');
+  expect(await t.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
+  await ctx.close();
+  await db.end();
+});
+
+test('Marking assignments: "To mark" filter, then Save & next to mark opens the next submission', async ({ browser }) => {
+  const TASK = '00000000-0000-4000-e1a2-000000000001';
+  const EFUA = '00000000-0000-4000-a000-000000000004'; const KOFI = '00000000-0000-4000-a000-000000000007';
+  const pg = (await import('pg')).default;
+  const db = new pg.Client({ connectionString: process.env.DB_URL ?? 'postgresql://postgres:postgres@127.0.0.1:54322/postgres' });
+  await db.connect();
+  await db.query(`
+    set session_replication_role = replica; -- fixture rows only
+    insert into public.class_enrolments (class_id, user_id) values ('00000000-0000-4000-c000-000000000010', '${EFUA}') on conflict do nothing;
+    insert into public.assignments (id, title, class_id, status, max_marks, created_by) values ('${TASK}', 'Marking task (E2E)', '00000000-0000-4000-c000-000000000010', 'published', 10, '00000000-0000-4000-a000-000000000006');
+    insert into public.assignment_submissions (assignment_id, user_id, status, text_response, submitted_at) values
+      ('${TASK}', '${EFUA}', 'submitted', 'Efua essay', now() - interval '4 hours'), ('${TASK}', '${KOFI}', 'submitted', 'Kofi essay', now() - interval '1 hour');
+    set session_replication_role = origin;`);
+  const [efua, kofi] = (await db.query(`select private.display_name($1) a, private.display_name($2) b`, [EFUA, KOFI])).rows.map((r) => [r.a as string, r.b as string])[0];
+  const { page: t, ctx } = await asUser(browser, 'schoolteacher@profjero.test');
+  await t.setViewportSize({ width: 390, height: 844 });
+  await t.goto(`/teach/assignments/${TASK}`);
+  await t.getByRole('combobox', { name: 'Show' }).selectOption('to_mark');
+  await expect(t).toHaveURL(/[?&]show=to_mark/);
+  await t.getByRole('button', { name: 'Mark' }).locator('visible=true').first().click();
+  const dialog = t.getByRole('dialog');
+  await expect(dialog).toContainText(efua);
+  await expect(dialog).toContainText('Efua essay');
+  await dialog.getByLabel(/Score \(out of/).fill('7');
+  await dialog.getByRole('button', { name: 'Save & next to mark' }).click();
+  await expect(dialog).toContainText(kofi);
+  await expect(dialog).toContainText('Kofi essay');
+  await expect(dialog.getByLabel(/Score \(out of/)).toHaveValue('');
+  await ctx.close();
+  expect(Number((await db.query(`select g.score from public.submission_grades g join public.assignment_submissions s on s.id = g.submission_id where s.assignment_id = $1 and s.user_id = $2`, [TASK, EFUA])).rows[0].score)).toBe(7);
+  await db.end();
+});

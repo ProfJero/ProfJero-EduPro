@@ -2271,7 +2271,7 @@ isOneToOne: false
             }[]
                            },
 "assessment_results_overview":
-{ Args: { "p_assessment": string,"p_limit"?: number,"p_offset"?: number,"p_search"?: string }; Returns: {
+{ Args: { "p_assessment": string,"p_limit"?: number,"p_offset"?: number,"p_search"?: string,"p_show"?: string,"p_sort"?: string }; Returns: {
               "allowed_attempts": number,"attempt_id": string,"attempt_no": number,"auto_reason": string,"average_pct": number,"flags": number,"learner_name": string,"leaves": number,"marking_count": number,"max_score": number,"not_counted": boolean,"offline_minutes": number,"passed": boolean,"penalties": Json,"pending_manual": boolean,"percentage": number,"raw_score": number,"score": number,"started_at": string,"status": string,"submitted_at": string,"submitted_count": number,"total_count": number,"user_id": string
             }[]
                            },
@@ -2279,7 +2279,7 @@ isOneToOne: false
 { Args: { "p_group": string,"p_role"?: string,"p_user": string }; Returns: undefined
                            },
 "assignment_submissions_overview":
-{ Args: { "p_assignment": string,"p_limit"?: number,"p_offset"?: number,"p_search"?: string }; Returns: {
+{ Args: { "p_assignment": string,"p_limit"?: number,"p_offset"?: number,"p_search"?: string,"p_show"?: string,"p_sort"?: string }; Returns: {
               "file_count": number,"graded_at": string,"graded_count": number,"is_late": boolean,"late_count": number,"learner_name": string,"missing_count": number,"score": number,"status": string,"submission_id": string,"submitted_at": string,"submitted_count": number,"total_count": number,"user_id": string
             }[]
                            },

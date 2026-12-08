@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowDown, ArrowUp, CheckCircle2, ChevronLeft, ChevronRight, Clock, Flag, Loader2, Save, XCircle } from 'lucide-react';
 import { Alert, Badge, Button, Card, CardBody, ConfirmDialog, EmptyState, Input, LoadingBlock, PageHeader, Select, Textarea, useToast } from '@/components/ui';
@@ -410,6 +410,13 @@ export function AttemptReview({ payload, back, grader }: { payload: AttemptPaylo
   const { attempt, assessment, result, released, questions } = payload;
   const integrityVisible = useFeature('quiz_integrity').visible;
   const activePenalties = (payload.penalties ?? []).filter((p) => !p.undone_at);
+  // Teachers see the answers still to mark first (question numbers stay as on the paper); learners see the paper order.
+  const numbered = questions.map((q, i) => ({ q, n: i }));
+  const waiting = numbered.filter(({ q }) => toMark(q));
+  const ordered: { q: AttemptQuestion; n: number; head?: { id: string; text: string } }[] = payload.is_manager && waiting.length
+    ? [...waiting.map((x, i) => (i === 0 ? { ...x, head: { id: 'to-mark-heading', text: `To mark (${waiting.length})` } } : x)),
+       ...numbered.filter(({ q }) => !toMark(q)).map((x, i) => (i === 0 ? { ...x, head: { id: 'marked-heading', text: 'Already marked' } } : x))]
+    : numbered;
   return (
     <div className="mx-auto max-w-4xl space-y-6">
       <PageHeader back={back} eyebrow={`Attempt ${attempt.attempt_no}${payload.is_manager ? ` · ${attempt.learner_name}` : ''}`} title={assessment.title}
@@ -436,8 +443,10 @@ export function AttemptReview({ payload, back, grader }: { payload: AttemptPaylo
         </Card>
       )}
       {grader}
-      {(released || payload.is_manager) && questions.map((q, n) => (
-        <Card key={q.id}>
+      {(released || payload.is_manager) && ordered.map(({ q, n, head }) => (
+        <div key={q.id} className="space-y-3">
+        {head && <h2 className="pt-2 text-sm font-bold uppercase tracking-wider text-ink-500" data-testid={head.id}>{head.text}</h2>}
+        <Card>
           <CardBody className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-xs font-bold uppercase tracking-wider text-ink-400">Question {n + 1} · {q.type.replace(/_/g, ' ')}</p>
@@ -451,10 +460,13 @@ export function AttemptReview({ payload, back, grader }: { payload: AttemptPaylo
             {payload.is_manager && q.needs_manual && <GradeQuestion attemptId={attempt.id} q={q} />}
           </CardBody>
         </Card>
+        </div>
       ))}
     </div>
   );
 }
+
+const toMark = (q: AttemptQuestion) => Boolean(q.needs_manual) && q.awarded_marks == null;
 
 function CorrectAnswer({ q }: { q: AttemptQuestion }) {
   const k = q.answer_key ?? {};
@@ -497,5 +509,31 @@ export function GradeAttemptPage() {
   if (isLoading) return <LoadingBlock />;
   if (error || !data) return <EmptyState title="Attempt not available" description={errorMessage(error)} />;
   if (data.attempt.status === 'in_progress') return <Alert tone="info">This attempt is still in progress.</Alert>;
-  return <AttemptReview payload={data} back={{ to: `/teach/assessments/${data.assessment.id}?tab=results`, label: 'Results' }} />;
+  return <AttemptReview payload={data} back={{ to: `/teach/assessments/${data.assessment.id}?tab=results`, label: 'Results' }} grader={<MarkingBar payload={data} />} />;
+}
+
+/** On the marking page: how many answers are left here, and a jump to the next student waiting to be marked. */
+function MarkingBar({ payload }: { payload: AttemptPayload }) {
+  const navigate = useNavigate();
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const left = payload.questions.filter(toMark).length;
+  const manual = payload.questions.some((q) => q.needs_manual);
+  if (!manual) return null;
+  const next = async () => {
+    setBusy(true);
+    try {
+      // Two students at most: the first one waiting may be this one.
+      const rows = unwrap(await supabase.rpc('assessment_results_overview', { p_assessment: payload.assessment.id, p_limit: 2, p_offset: 0, p_show: 'marking' })) as { attempt_id: string | null; pending_manual: boolean | null; not_counted: boolean }[];
+      const to = rows.find((r) => r.attempt_id && r.attempt_id !== payload.attempt.id && r.pending_manual && !r.not_counted);
+      if (to?.attempt_id) { navigate(`/teach/attempts/${to.attempt_id}`); window.scrollTo(0, 0); }
+      else toast.success('Nothing else to mark', 'Every other attempt on this quiz is marked.');
+    } catch (e) { toast.error('Could not find the next student', errorMessage(e)); } finally { setBusy(false); }
+  };
+  return (
+    <div className="card flex flex-wrap items-center gap-3 p-4" data-testid="marking-bar">
+      <p className="flex-1 text-sm font-semibold">{left ? <>{left} answer{left === 1 ? '' : 's'} to mark on this attempt — shown first below.</> : <span className="text-growth-700">Every answer on this attempt is marked.</span>}</p>
+      <Button size="sm" variant={left ? 'outline' : 'primary'} loading={busy} onClick={() => void next()}>Next student to mark<ChevronRight className="h-4 w-4" /></Button>
+    </div>
+  );
 }

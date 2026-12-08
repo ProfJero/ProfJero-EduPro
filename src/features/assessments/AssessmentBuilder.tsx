@@ -11,7 +11,7 @@ import { CloseAttemptDialog, GrantChip, GrantDialog, GrantLog, IntegrityNote, us
 import { useFeature } from '@/lib/features';
 import { effectiveIntegrity, IntegrityFields, useIntegrityDefaults, type IntegritySettings } from './integrity';
 import { FlagDetailsDialog } from './penalties';
-import { usePagedQuery, useSearchBox } from '@/lib/paging';
+import { usePagedQuery, useSearchBox, useSearchParamState } from '@/lib/paging';
 
 type A = {
   id: string; title: string; instructions: string; kind: string; course_id: string | null; class_id: string | null; opens_at: string | null; closes_at: string | null;
@@ -133,10 +133,15 @@ function Results({ assessment, onReleased }: { assessment: A; onReleased: () => 
   const integ = useFeature('quiz_integrity');
   // 25 students a page (a student's attempts stay together); the summary badges count the whole quiz.
   const { q, term, setTerm } = useSearchBox();
-  const { rows, data, isLoading, refetch, pager } = usePagedQuery({
-    queryKey: ['assessment-results', assessment.id, q],
+  // Filter and sort are kept in the address. By default students with answers to mark come first, the longest waiting first.
+  const [show, setShow] = useSearchParamState('show');
+  const [sort, setSort] = useSearchParamState('sort');
+  const [, setParams] = useSearchParams();
+  const resetView = () => setParams((p) => { const n = new URLSearchParams(p); ['show', 'sort', 'page'].forEach((k) => n.delete(k)); return n; }, { replace: true });
+  const { rows, data, isLoading, isFetching, refetch, pager } = usePagedQuery({
+    queryKey: ['assessment-results', assessment.id, q, show, sort],
     fetch: async (from, to) => {
-      const r = unwrap(await supabase.rpc('assessment_results_overview', { p_assessment: assessment.id, p_limit: to - from + 1, p_offset: from, p_search: q || undefined })) as Row[];
+      const r = unwrap(await supabase.rpc('assessment_results_overview', { p_assessment: assessment.id, p_limit: to - from + 1, p_offset: from, p_search: q || undefined, p_show: show || undefined, p_sort: sort || undefined })) as Row[];
       return { rows: r, total: Number(r[0]?.total_count ?? 0) };
     },
   });
@@ -149,7 +154,7 @@ function Results({ assessment, onReleased }: { assessment: A; onReleased: () => 
   const [grantFor, setGrantFor] = useState<Learner[] | null>(null);
   const [closing, setClosing] = useState<Row | null>(null);
   const [flagsFor, setFlagsFor] = useState<string | null>(null);
-  if (isLoading) return <LoadingBlock />;
+  if (isLoading && !summary) return <LoadingBlock />;
   const learner = (id: string): Learner => ({
     user_id: id, learner_name: rows.find((r) => r.user_id === id)?.learner_name ?? 'Student',
     attempts: rows.filter((r) => r.user_id === id && r.attempt_id).map((r) => ({ attempt_id: r.attempt_id!, attempt_no: r.attempt_no, status: r.status, not_counted: r.not_counted, percentage: r.percentage })),
@@ -171,7 +176,9 @@ function Results({ assessment, onReleased }: { assessment: A; onReleased: () => 
     <div className="space-y-4">
       {extra.preview && <Alert tone="warning" title="Preview — extra attempts are hidden from teachers">Only platform admins see these controls until “Extra attempts” is switched on in Usage limits & switches → New features.</Alert>}
       <div className="flex flex-wrap items-center gap-3">
-        {summary && <><Badge>{summary.submitted} submitted</Badge><Badge tone="amber">{summary.marking} need marking</Badge>{summary.avg != null && <Badge tone="brand">Average {summary.avg}%</Badge>}</>}
+        {summary && <><Badge>{summary.submitted} submitted</Badge>{summary.marking > 0 && show !== 'marking'
+          ? <button type="button" onClick={() => setShow('marking')} aria-label={`Show only the ${summary.marking} attempts that need marking`}><Badge tone="amber" className="underline decoration-dotted underline-offset-2">{summary.marking} need marking</Badge></button>
+          : <Badge tone="amber">{summary.marking} need marking</Badge>}{summary.avg != null && <Badge tone="brand">Average {summary.avg}%</Badge>}</>}
         <span className="flex-1" />
         {extra.visible && picked.size > 0 && <button type="button" className="text-sm font-semibold text-ink-500 underline" onClick={() => setPicked(new Map())}>Clear ticks</button>}
         {extra.visible && <Button size="sm" variant="secondary" disabled={!picked.size} onClick={() => setGrantFor([...picked.values()])} data-testid="grant-picked">Give another attempt{picked.size ? ` (${picked.size})` : ''}</Button>}
@@ -182,8 +189,28 @@ function Results({ assessment, onReleased }: { assessment: A; onReleased: () => 
         <Button size="sm" variant="outline" disabled={!pager.total && !q} onClick={() => void exportCsv().catch((e) => toast.error('Could not export', errorMessage(e)))}>Export CSV</Button>
       </div>
       {extra.visible && <IntegrityNote />}
-      <Input value={term} onChange={(e) => setTerm(e.target.value)} placeholder="Find a student" aria-label="Find a student" className="max-w-sm" />
-      <DataTable rows={rows} pager={pager} rowKey={(r) => r.attempt_id ?? `none-${r.user_id}`} empty={<EmptyState title={q ? 'No students match' : 'No attempts yet'} />} columns={[
+      <div className="flex flex-wrap items-end gap-2" data-testid="results-filters">
+        <Input value={term} onChange={(e) => setTerm(e.target.value)} placeholder="Find a student" aria-label="Find a student" className="w-full sm:max-w-xs" />
+        <label className="min-w-0 flex-1 text-sm sm:flex-none"><span className="mb-1 block font-semibold text-ink-600">Show</span>
+          <Select value={show} onChange={(e) => setShow(e.target.value)} aria-label="Show">
+            <option value="">Everyone</option>
+            <option value="marking">Needs marking ({summary?.marking ?? 0})</option>
+            <option value="submitted">Submitted</option>
+            <option value="unfinished">Not started or in progress</option>
+            {integ.visible && <option value="flagged">Flagged</option>}
+          </Select></label>
+        <label className="min-w-0 flex-1 text-sm sm:flex-none"><span className="mb-1 block font-semibold text-ink-600">Sort</span>
+          <Select value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Sort">
+            <option value="">Needs marking first</option>
+            <option value="name">Name (A–Z)</option>
+            <option value="latest">Latest submitted</option>
+            <option value="score_high">Highest score</option>
+            <option value="score_low">Lowest score</option>
+          </Select></label>
+        {(show || sort) && <button type="button" className="pb-2 text-sm font-semibold text-ink-500 underline" onClick={resetView}>Reset</button>}
+      </div>
+      {show === 'marking' && !q && !isFetching && pager.total === 0 && <Alert tone="success" title="All marked">No answers are waiting to be marked.</Alert>}
+      <DataTable rows={rows} pager={pager} rowKey={(r) => r.attempt_id ?? `none-${r.user_id}`} empty={<EmptyState title={q ? 'No students match' : show ? 'Nobody here' : 'No attempts yet'} />} columns={[
         ...(extra.visible ? [{ key: 'pick', header: <span className="sr-only">Select</span>, cell: (r: Row) => <input type="checkbox" className="h-4 w-4 accent-[var(--color-brand-600)]" aria-label={`Select ${r.learner_name}`} checked={picked.has(r.user_id)} onChange={() => toggle(r.user_id)} /> }] : []),
         { key: 'n', header: 'Learner', primary: true, cell: (r) => <div className="min-w-0">{r.learner_name}{extra.visible && <GrantChip grants={grantsOf(r.user_id)} />}</div> },
         { key: 'a', header: 'Attempt', cell: (r) => (r.attempt_id ? `${r.attempt_no} of ${r.allowed_attempts}` : `0 of ${r.allowed_attempts}`) },

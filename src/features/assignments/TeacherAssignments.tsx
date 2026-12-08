@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ClipboardList, FileText, Link2, Plus, Send, Trash2, Undo2 } from 'lucide-react';
 import { Alert, Badge, Button, Card, CardBody, CardHeader, Checkbox, DataTable, Dialog, EmptyState, Field, Input, LoadingBlock, PageHeader, Select, StatusBadge, Tabs, Textarea, useToast } from '@/components/ui';
@@ -11,7 +11,7 @@ import { getSubmissionFileUrl } from '@/features/media/upload';
 import { MediaPicker } from '@/features/media/MediaPicker';
 import { useTeachingTargets } from '@/features/assessments/TeacherAssessments';
 import { ASSIGNMENT_SELECT, type AssignmentRow } from './queries';
-import { pageOf, usePagedQuery, useSearchBox } from '@/lib/paging';
+import { pageOf, usePagedQuery, useSearchBox, useSearchParamState } from '@/lib/paging';
 
 export function TeacherAssignments() {
   const { user } = useAuth();
@@ -72,10 +72,15 @@ export function AssignmentManagePage() {
   const aQ = useQuery({ queryKey: ['assignment-edit', assignmentId], queryFn: async () => unwrap(await supabase.from('assignments').select(ASSIGNMENT_SELECT).eq('id', assignmentId!).maybeSingle()) as unknown as AssignmentRow | null });
   // 25 students a page; the counts above the table cover every student.
   const { q, term, setTerm } = useSearchBox();
+  // Filter and sort are kept in the address. By default work to mark comes first, the longest waiting first.
+  const [show, setShow] = useSearchParamState('show');
+  const [sort, setSort] = useSearchParamState('sort');
+  const [, setParams] = useSearchParams();
+  const resetView = () => setParams((p) => { const n = new URLSearchParams(p); ['show', 'sort', 'page'].forEach((k) => n.delete(k)); return n; }, { replace: true });
   const subs = usePagedQuery({
-    queryKey: ['assignment-subs', assignmentId, q],
+    queryKey: ['assignment-subs', assignmentId, q, show, sort],
     fetch: async (from, to) => {
-      const r = unwrap(await supabase.rpc('assignment_submissions_overview', { p_assignment: assignmentId!, p_limit: to - from + 1, p_offset: from, p_search: q || undefined })) as Sub[];
+      const r = unwrap(await supabase.rpc('assignment_submissions_overview', { p_assignment: assignmentId!, p_limit: to - from + 1, p_offset: from, p_search: q || undefined, p_show: show || undefined, p_sort: sort || undefined })) as Sub[];
       return { rows: r, total: Number(r[0]?.total_count ?? 0) };
     },
   });
@@ -83,6 +88,15 @@ export function AssignmentManagePage() {
   useEffect(() => { const r = subs.data?.rows[0]; if (r) setCounts({ submitted: Number(r.submitted_count ?? 0), graded: Number(r.graded_count ?? 0), missing: Number(r.missing_count ?? 0), late: Number(r.late_count ?? 0) }); }, [subs.data]);
   const rubric = useQuery({ queryKey: ['rubric', assignmentId], queryFn: async () => unwrap(await supabase.from('rubric_criteria').select('*').eq('assignment_id', assignmentId!).order('position')) as Criterion[] });
   const [grading, setGrading] = useState<Sub | null>(null);
+  // After saving a grade: open the next submission waiting to be marked (one small request, only when asked).
+  const nextToMark = async (after: Sub) => {
+    try {
+      const rows = unwrap(await supabase.rpc('assignment_submissions_overview', { p_assignment: assignmentId!, p_limit: 2, p_offset: 0, p_show: 'to_mark' })) as Sub[];
+      const n = rows.find((r) => r.user_id !== after.user_id && r.submission_id);
+      if (n) setGrading(n); else { setGrading(null); toast.success('All marked', 'No other submissions are waiting to be marked.'); }
+    } catch (e) { setGrading(null); toast.error('Could not find the next submission', errorMessage(e)); }
+    refresh();
+  };
   if (aQ.isLoading) return <LoadingBlock />;
   const a = aQ.data;
   if (!a) return <EmptyState title="Assignment not found" />;
@@ -101,9 +115,30 @@ export function AssignmentManagePage() {
           <div className="space-y-4">
             <div className="flex flex-wrap gap-2"><Badge tone="brand">{counts.submitted} to mark</Badge><Badge tone="green">{counts.graded} graded</Badge><Badge tone="red">{counts.missing} missing</Badge><Badge tone="amber">{counts.late} late</Badge>
               <span className="flex-1" /><Button size="sm" variant="outline" onClick={() => void exportCsv().catch((e) => toast.error('Could not export', errorMessage(e)))}>Export CSV</Button></div>
-            <Input value={term} onChange={(e) => setTerm(e.target.value)} placeholder="Find a student" aria-label="Find a student" className="max-w-sm" />
+            <div className="flex flex-wrap items-end gap-2" data-testid="submissions-filters">
+              <Input value={term} onChange={(e) => setTerm(e.target.value)} placeholder="Find a student" aria-label="Find a student" className="w-full sm:max-w-xs" />
+              <label className="min-w-0 flex-1 text-sm sm:flex-none"><span className="mb-1 block font-semibold text-ink-600">Show</span>
+                <Select value={show} onChange={(e) => setShow(e.target.value)} aria-label="Show">
+                  <option value="">Everyone</option>
+                  <option value="to_mark">To mark ({counts.submitted})</option>
+                  <option value="graded">Graded</option>
+                  <option value="missing">Missing</option>
+                  <option value="late">Late</option>
+                  <option value="returned">Returned for correction</option>
+                </Select></label>
+              <label className="min-w-0 flex-1 text-sm sm:flex-none"><span className="mb-1 block font-semibold text-ink-600">Sort</span>
+                <Select value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Sort">
+                  <option value="">To mark first</option>
+                  <option value="name">Name (A–Z)</option>
+                  <option value="latest">Latest submitted</option>
+                  <option value="score_high">Highest score</option>
+                  <option value="score_low">Lowest score</option>
+                </Select></label>
+              {(show || sort) && <button type="button" className="pb-2 text-sm font-semibold text-ink-500 underline" onClick={resetView}>Reset</button>}
+            </div>
+            {show === 'to_mark' && !q && !subs.isFetching && subs.pager.total === 0 && <Alert tone="success" title="All marked">No submissions are waiting to be marked.</Alert>}
             {subs.isLoading ? <LoadingBlock /> : (
-              <DataTable rows={subs.rows} pager={subs.pager} rowKey={(r) => r.user_id} empty={<EmptyState title={q ? 'No students match' : 'No learners yet'} />} columns={[
+              <DataTable rows={subs.rows} pager={subs.pager} rowKey={(r) => r.user_id} empty={<EmptyState title={q ? 'No students match' : show ? 'Nobody here' : 'No learners yet'} />} columns={[
                 { key: 'n', header: 'Learner', primary: true, cell: (r) => r.learner_name },
                 { key: 's', header: 'Status', cell: (r) => <StatusBadge status={r.status} /> },
                 { key: 'd', header: 'Submitted', cell: (r) => (r.submitted_at ? <>{fmtDateTime(r.submitted_at)}{r.is_late && <Badge tone="amber" className="ml-1">late</Badge>}</> : '—') },
@@ -116,7 +151,7 @@ export function AssignmentManagePage() {
         { value: 'settings', label: 'Settings', content: <AssignmentSettings a={a} onSaved={refresh} /> },
         { value: 'rubric', label: 'Rubric', content: <RubricEditor assignmentId={a.id} criteria={rubric.data ?? []} onChange={() => void rubric.refetch()} /> },
       ]} />
-      <GradeDialog sub={grading} assignment={a} criteria={rubric.data ?? []} onClose={() => { setGrading(null); refresh(); }} />
+      <GradeDialog sub={grading} assignment={a} criteria={rubric.data ?? []} onClose={() => { setGrading(null); refresh(); }} onNext={(s) => void nextToMark(s)} />
     </div>
   );
 }
@@ -181,7 +216,7 @@ function RubricEditor({ assignmentId, criteria, onChange }: { assignmentId: stri
   );
 }
 
-function GradeDialog({ sub, assignment, criteria, onClose }: { sub: Sub | null; assignment: AssignmentRow; criteria: Criterion[]; onClose: () => void }) {
+function GradeDialog({ sub, assignment, criteria, onClose, onNext }: { sub: Sub | null; assignment: AssignmentRow; criteria: Criterion[]; onClose: () => void; onNext: (done: Sub) => void }) {
   const { user } = useAuth();
   const toast = useToast();
   const detail = useQuery({
@@ -206,11 +241,11 @@ function GradeDialog({ sub, assignment, criteria, onClose }: { sub: Sub | null; 
     setRs((g?.rubric_scores as Record<string, number>) ?? {});
   }, [detail.data]);
   const rubricTotal = Object.values(rs).reduce((a, b) => a + Number(b || 0), 0);
-  const save = async () => {
+  const save = async (andNext = false) => {
     setBusy(true);
     const { error } = await supabase.from('submission_grades').upsert({ submission_id: sub!.submission_id!, score: Number(score), feedback: feedback || null, rubric_scores: rs, graded_by: user!.id, released: true }, { onConflict: 'submission_id' });
     setBusy(false);
-    if (error) toast.error('Could not save grade', errorMessage(error)); else { toast.success('Graded — learner notified'); onClose(); }
+    if (error) toast.error('Could not save grade', errorMessage(error)); else { toast.success('Graded — learner notified'); if (andNext) onNext(sub!); else onClose(); }
   };
   const returnWork = async () => {
     const { error } = await supabase.from('assignment_submissions').update({ status: 'returned' }).eq('id', sub!.submission_id!);
@@ -236,7 +271,8 @@ function GradeDialog({ sub, assignment, criteria, onClose }: { sub: Sub | null; 
             <Field label={`Score (out of ${Number(assignment.max_marks)})`}><Input type="number" min={0} max={Number(assignment.max_marks)} step={0.5} value={score} onChange={(e) => setScore(e.target.value)} /></Field>
             <Field label="Feedback"><Textarea rows={5} value={feedback} onChange={(e) => setFeedback(e.target.value)} placeholder="What went well, and what to improve…" /></Field>
             <div className="flex flex-wrap gap-2">
-              <Button loading={busy} disabled={score === '' || Number(score) > Number(assignment.max_marks)} onClick={save}>Save grade & feedback</Button>
+              <Button loading={busy} disabled={score === '' || Number(score) > Number(assignment.max_marks)} onClick={() => void save()}>Save grade & feedback</Button>
+              {detail.data.s.status === 'submitted' && <Button variant="secondary" loading={busy} disabled={score === '' || Number(score) > Number(assignment.max_marks)} onClick={() => void save(true)}>Save & next to mark</Button>}
               {detail.data.s.status === 'submitted' && <Button variant="outline" leftIcon={<Undo2 className="h-4 w-4" />} onClick={returnWork}>Return for correction</Button>}
             </div>
           </div>
