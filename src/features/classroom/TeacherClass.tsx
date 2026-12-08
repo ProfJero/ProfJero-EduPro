@@ -91,7 +91,8 @@ export function RollCall({ classId }: { classId: string }) {
     setBusy(false);
     if (error) toast.error('Register not saved', error.message); else { toast.success('Register saved'); void qc.invalidateQueries({ queryKey: ['attendance', classId] }); }
   };
-  if (members.isLoading) return <LoadingBlock />;
+  // Wait for the day's saved register too: marks made before it arrives would otherwise be overwritten by it.
+  if (members.isLoading || existing.isLoading) return <LoadingBlock />;
   return (
     <Card>
       <CardHeader title="Roll call" description="Mark the register for the day. Learners can see their own attendance." action={<Input type="date" value={date} max={today} onChange={(e) => setDate(e.target.value)} aria-label="Date" className="w-44" />} />
