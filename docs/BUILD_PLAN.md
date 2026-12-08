@@ -396,3 +396,10 @@ Start with prompt 0 once, then run one prompt per task (for example "Phase 1, ta
 **Prompt to release a finished task to production**
 
 > Task <n.x> passed testing on staging. Run scripts/backup.sh against production, apply the migration to production, deploy, and confirm the feature flag is still off. Then show me the request count for the main pages and the database size, so I can update the weekly monitoring numbers.
+
+### Course bin (as built, staging) — `features.course_delete`, off by default
+- Platform admins only. "Delete course" on the course editor and in Admin › Courses; the confirm box shows what would be lost and needs the course name typed.
+- The course goes to a bin: archived and hidden from learners, its teachers and visitors at once (RLS, `is_enrolled`, `my_context`). Its lessons, quizzes and assignments close.
+- Admin › Courses › "Deleted (bin)": Restore (back to its earlier status) or Delete now. The nightly `pje-usage-cleanup` job removes courses binned more than 30 days ago (even if the switch is later turned off).
+- Certificates survive deletion (`course_id` set to null); verification still works.
+- Migrations 20261208001800 and 001900; tests `tests/db/zz_phase1_course_bin.test.mjs` and the "Course bin" browser test.
