@@ -178,7 +178,7 @@ function securityHeaders(res: Response, env: Env, isHtml: boolean): Response {
 // First path segments the app handles (src/app/App.tsx). Anything else is a 404.
 const APP_ROOTS = new Set(['', 'courses', 'about', 'for-schools', 'for-educators', 'pricing', 'contact', 'privacy', 'terms', 'accessibility', 'verify', 'suspended',
   'join', 'lab', 'login', 'register', 'check-email', 'forgot-password', 'reset-password', 'auth', 'onboarding', 'certificates', 'dashboard', 'notifications',
-  'settings', 'support', 'schools', 'invitations', 'teach', 'discussions', 'curriculum', 'calendar', 'connect', 'ai', 'arena', 'feedback', 'learn', 'school', 'admin', 'index.html']);
+  'settings', 'support', 'schools', 'invitations', 'teach', 'discussions', 'curriculum', 'calendar', 'connect', 'ai', 'arena', 'feedback', 'learn', 'school', 'admin', 'email', 'index.html']);
 function knownPath(path: string) {
   const first = path.split('/')[1] ?? '';
   if (/^google[0-9a-f]+(\.html)?$/.test(first)) return true; // Search Console verification file
