@@ -182,7 +182,6 @@ function BlockEditor({ block, courseId, onChange }: { block: LessonBlock; course
   const set = (k: string, v: unknown) => onChange({ ...c, [k]: v });
   const s = (k: string) => (typeof c[k] === 'string' ? (c[k] as string) : '');
   const computingLab = useFeature('computing_sims');
-  const videoLessons = useFeature('video_lessons');
 
   switch (block.type) {
     case 'heading':
@@ -193,8 +192,8 @@ function BlockEditor({ block, courseId, onChange }: { block: LessonBlock; course
       return <div className="space-y-3"><MediaPicker kind="image" courseId={courseId} value={s('url')} onChange={(u) => set('url', u)} /><Field label="Alt text" hint="Describe the image for learners using screen readers"><Input value={s('alt')} onChange={(e) => set('alt', e.target.value)} /></Field><Input aria-label="Caption" value={s('caption')} onChange={(e) => set('caption', e.target.value)} placeholder="Caption (optional)" /></div>;
     case 'video':
     case 'audio':
-      if (block.type === 'video' && videoLessons.on) return <VideoEditor c={c} onChange={onChange} />;
-      return <div className="space-y-3"><MediaPicker kind={block.type === 'video' ? 'video' : 'audio'} allowLink={block.type === 'video'} courseId={courseId} value={s('url')} onChange={(u) => set('url', u)} /><Input aria-label="Caption" value={s('caption')} onChange={(e) => set('caption', e.target.value)} placeholder="Caption (optional)" /><Field label="Transcript" hint="Recommended for accessibility and low-bandwidth learners"><Textarea rows={3} value={s('transcript')} onChange={(e) => set('transcript', e.target.value)} /></Field></div>;
+      if (block.type === 'video') return <VideoEditor c={c} onChange={onChange} />; // links only, always
+      return <div className="space-y-3"><MediaPicker kind="audio" courseId={courseId} value={s('url')} onChange={(u) => set('url', u)} /><Input aria-label="Caption" value={s('caption')} onChange={(e) => set('caption', e.target.value)} placeholder="Caption (optional)" /><Field label="Transcript" hint="Recommended for accessibility and low-bandwidth learners"><Textarea rows={3} value={s('transcript')} onChange={(e) => set('transcript', e.target.value)} /></Field></div>;
     case 'code':
       return <div className="space-y-3"><Select aria-label="Language" value={s('language') || 'python'} onChange={(e) => set('language', e.target.value)} className="w-48">{['python', 'javascript', 'html', 'css', 'sql', 'java', 'c', 'cpp', 'bash', 'text'].map((l) => <option key={l}>{l}</option>)}</Select><Textarea aria-label="Code" rows={8} value={s('code')} onChange={(e) => set('code', e.target.value)} className="font-mono text-sm" spellCheck={false} /><Field label="Expected output (optional)"><Textarea rows={2} value={s('output')} onChange={(e) => set('output', e.target.value)} className="font-mono text-sm" /></Field></div>;
     case 'callout':

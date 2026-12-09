@@ -5,15 +5,14 @@ import { cldUrl } from '@/lib/media';
 import { cn, errorMessage } from '@/lib/utils';
 import { uploadFile, type UploadPurpose, type UploadResult } from './upload';
 import { useMediaEnabled } from './FileUploadButton';
-import { useFeature } from '@/lib/features';
 
 type Kind = 'image' | 'video' | 'audio' | 'document' | 'any';
 const ACCEPT: Record<Kind, string> = {
   image: 'image/jpeg,image/png,image/webp,image/gif,image/svg+xml',
-  video: 'video/mp4,video/webm',
+  video: '', // video files are never uploaded; see VideoEditor
   audio: 'audio/mpeg,audio/mp4,audio/ogg,audio/wav',
   document: 'application/pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.csv,.zip',
-  any: 'image/*,video/mp4,video/webm,audio/*,application/pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.csv,.zip',
+  any: 'image/*,audio/*,application/pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.csv,.zip',
 };
 const ICON: Record<Kind, typeof ImageIcon> = { image: ImageIcon, video: FileVideo, audio: FileAudio, document: FileText, any: FileText };
 
@@ -33,14 +32,11 @@ export function MediaPicker({ value, onChange, kind = 'image', purpose = 'course
   const toast = useToast();
   const { data: media } = useMediaEnabled();
   const Icon = ICON[kind];
-  // Phase 1.3: with video lessons on, nobody uploads video files; videos come from links.
-  const noVideo = useFeature('video_lessons').on;
-  const enabled = media?.cloudinary !== false && !(noVideo && kind === 'video');
-  const accept = noVideo ? ACCEPT[kind].split(',').filter((a) => !a.startsWith('video/')).join(',') : ACCEPT[kind];
+  const enabled = media?.cloudinary !== false;
 
   const handle = async (file?: File) => {
     if (!file) return;
-    if (noVideo && (file.type.startsWith('video/') || /\.(mp4|webm|mov|m4v|avi|mkv|3gp)$/i.test(file.name))) {
+    if ((file.type.startsWith('video/') || /\.(mp4|webm|mov|m4v|avi|mkv|3gp)$/i.test(file.name))) {
       toast.error('Video files can’t be uploaded', 'Upload the video to YouTube (as Unlisted) or Google Drive, then paste its link in a Video block.');
       return;
     }
@@ -63,7 +59,7 @@ export function MediaPicker({ value, onChange, kind = 'image', purpose = 'course
         <span className="min-w-0 flex-1 truncate text-xs text-ink-500">{value.split('/').pop()}</span>
         {enabled && <Button size="sm" variant="ghost" leftIcon={<RefreshCw className="h-4 w-4" />} onClick={() => ref.current?.click()} loading={pct != null}>{pct != null ? `${pct}%` : 'Replace'}</Button>}
         <Button size="icon" variant="ghost" aria-label="Remove file" onClick={() => onChange('')}><Trash2 className="h-4 w-4" /></Button>
-        <input ref={ref} type="file" className="sr-only" accept={accept} aria-label={label ?? 'Choose file'} onChange={(e) => { void handle(e.target.files?.[0]); e.target.value = ''; }} />
+        <input ref={ref} type="file" className="sr-only" accept={ACCEPT[kind]} aria-label={label ?? 'Choose file'} onChange={(e) => { void handle(e.target.files?.[0]); e.target.value = ''; }} />
       </div>
     );
   }
@@ -91,7 +87,7 @@ export function MediaPicker({ value, onChange, kind = 'image', purpose = 'course
         </button>
       )}
       {allowLink && !linkMode && <button type="button" onClick={() => setLinkMode(true)} className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-brand-700"><Link2 className="h-3.5 w-3.5" />Use a YouTube or Vimeo link instead (better for long videos)</button>}
-      <input ref={ref} type="file" className="sr-only" accept={accept} aria-label={label ?? 'Choose file'} onChange={(e) => { void handle(e.target.files?.[0]); e.target.value = ''; }} />
+      <input ref={ref} type="file" className="sr-only" accept={ACCEPT[kind]} aria-label={label ?? 'Choose file'} onChange={(e) => { void handle(e.target.files?.[0]); e.target.value = ''; }} />
     </div>
   );
 }
