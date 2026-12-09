@@ -1219,3 +1219,25 @@ test('Teacher live classes on Jitsi open in a new tab with microphone and camera
     await db.end();
   }
 });
+
+test('Audit log shows Platform console switch changes: who, when, old and new value', async ({ browser }) => {
+  const pg = (await import('pg')).default;
+  const db = new pg.Client({ connectionString: process.env.DB_URL ?? 'postgresql://postgres:postgres@127.0.0.1:54322/postgres' });
+  await db.connect();
+  try {
+    await db.query('begin');
+    await db.query(`select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-000000000001","role":"authenticated"}', true)`);
+    await db.query(`update public.platform_settings set value = 'true' where key = 'features.group_calls'`);
+    await db.query('commit');
+    const { page: o, ctx } = await asUser(browser, 'owner@profjero.test');
+    await o.goto('/admin/audit');
+    const row = o.getByRole('row').filter({ hasText: 'features.group_calls' }).first();
+    await expect(row).toContainText('switch.changed');
+    await expect(row).toContainText('Platform Owner');
+    await expect(row.getByTestId('audit-setting')).toHaveText('off → on');
+    await ctx.close();
+  } finally {
+    await db.query(`update public.platform_settings set value = 'false' where key = 'features.group_calls'`);
+    await db.end();
+  }
+});
