@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { Award, BookOpen, CheckCircle2, Circle, ClipboardCheck, ClipboardList, Download, LogOut, Megaphone, PlayCircle, Presentation, Video } from 'lucide-react';
+import { Award, BookOpen, CheckCircle2, Circle, ClipboardCheck, ClipboardList, Download, LogOut, Megaphone, PlayCircle, Presentation, Video, Film } from 'lucide-react';
 import { Alert, Badge, Button, ButtonLink, Card, CardBody, ConfirmDialog, EmptyState, LoadingBlock, PageHeader, ProgressRing, Tabs, useToast } from '@/components/ui';
 import { useCourse, useCourseOutline, useMyEnrolment, useEnrol } from '@/features/courses/queries';
 import { ClassroomPanel } from '@/features/classroom/ClassroomPanel';
@@ -12,6 +12,8 @@ import { errorMessage, plural, safeExternalUrl } from '@/lib/utils';
 import { useLessonProgress, useUpcomingSessions } from './queries';
 import { useMyAssignments } from '@/features/assignments/queries';
 import { useMyAssessments } from '@/features/assessments/queries';
+import { useFeature } from '@/lib/features';
+import { formatTime, videoOf, youtubeThumb, type VideoContent } from '@/lib/videoLinks';
 
 export function CourseHome() {
   const { courseId } = useParams();
@@ -24,6 +26,7 @@ export function CourseHome() {
   const enrol = useEnrol();
   const [leaving, setLeaving] = useState(false);
   const [tab, setTab] = useState('lessons');
+  const videoLessons = useFeature('video_lessons');
 
   if (isLoading) return <LoadingBlock />;
   if (!course) return <EmptyState icon={<BookOpen className="h-7 w-7" />} title="Course not available" description="It may be private, or your access has ended." action={<ButtonLink to="/learn/courses">My Learning</ButtonLink>} />;
@@ -86,6 +89,7 @@ export function CourseHome() {
             {!modules.length && <EmptyState title="Lessons coming soon" description="Your instructor is preparing the lessons for this course." />}
           </div>
         ) },
+        ...(videoLessons.on ? [{ value: 'videos', label: <span className="inline-flex items-center gap-1.5"><Film className="h-4 w-4" />Videos</span>, content: <CourseVideos courseId={course.id} modules={modules} /> }] : []),
         { value: 'classroom', label: <span className="inline-flex items-center gap-1.5"><Presentation className="h-4 w-4" />Classroom</span>, content: <ClassroomPanel type="course" roomId={course.id} canModerate={false} title={course.title} /> },
         { value: 'live', label: <span className="inline-flex items-center gap-1.5"><Video className="h-4 w-4" />Live classes</span>, content: <CourseLive courseId={course.id} /> },
         { value: 'work', label: 'Assessments & work', content: <CourseWork courseId={course.id} /> },
@@ -99,6 +103,54 @@ export function CourseHome() {
           setLeaving(false);
           if (error) toast.error('Could not leave', error.message); else { toast.success('You left the course'); nav('/learn/courses'); }
         }} />
+    </div>
+  );
+}
+
+/** Phase 1.3 · every video in the course, by topic. Loads only when the student opens the tab (one request). */
+function CourseVideos({ courseId, modules }: { courseId: string; modules: { id: string; title: string; lessons: { id: string; title: string }[] }[] }) {
+  const { data, isLoading, error } = useQuery({
+    queryKey: ['course-videos', courseId],
+    staleTime: 5 * 60_000,
+    queryFn: async () => unwrap(await supabase.from('lesson_blocks')
+      .select('lesson_id, position, content, lessons!inner(course_id)')
+      .eq('type', 'video').eq('lessons.course_id', courseId).order('position')) as unknown as { lesson_id: string; position: number; content: VideoContent }[],
+  });
+  if (isLoading) return <LoadingBlock rows={2} />;
+  if (error) return <Alert tone="error">Could not load the videos.</Alert>;
+  const byLesson = new Map<string, { content: VideoContent; n: number }[]>();
+  for (const b of data ?? []) {
+    const list = byLesson.get(b.lesson_id) ?? [];
+    list.push({ content: b.content, n: list.length + 1 });
+    byLesson.set(b.lesson_id, list);
+  }
+  const groups = modules.map((m) => ({ m, items: m.lessons.flatMap((l) => (byLesson.get(l.id) ?? []).map((v) => ({ l, ...v }))) })).filter((g) => g.items.length);
+  if (!groups.length) return <EmptyState icon={<Film className="h-6 w-6" />} title="No videos yet" description="Videos your teacher adds to lessons will be listed here." />;
+  return (
+    <div className="space-y-4" data-testid="course-videos">
+      {groups.map(({ m, items }) => (
+        <Card key={m.id}>
+          <div className="border-b border-ink-100 px-5 py-3"><h2 className="font-bold">{m.title}</h2></div>
+          <ul className="divide-y divide-ink-100">
+            {items.map(({ l, content, n }) => {
+              const v = videoOf(content);
+              return (
+                <li key={`${l.id}-${n}`}>
+                  <Link to={`/learn/courses/${courseId}/lessons/${l.id}#video-${n}`} className="flex items-center gap-3 px-5 py-3 hover:bg-ink-50">
+                    {v?.source === 'youtube'
+                      ? <img src={youtubeThumb(v.id)} alt="" loading="lazy" decoding="async" className="h-12 w-20 shrink-0 rounded object-cover" />
+                      : <span className="flex h-12 w-20 shrink-0 items-center justify-center rounded bg-ink-100"><PlayCircle className="h-6 w-6 text-brand-600" /></span>}
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-semibold text-ink-800">{content.caption || 'Video'}</span>
+                      <span className="block truncate text-xs text-ink-500">{l.title}{v?.source === 'youtube' && v.start ? ` · from ${formatTime(v.start)}` : ''}</span>
+                    </span>
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        </Card>
+      ))}
     </div>
   );
 }

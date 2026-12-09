@@ -29,6 +29,8 @@ const FORMATS: Record<Purpose, string> = {
   course_media: 'jpg,jpeg,png,webp,gif,svg,mp4,webm,mp3,m4a,pdf',
   submission: 'jpg,jpeg,png,webp,pdf,doc,docx,ppt,pptx,xls,xlsx,txt,zip,py,ipynb,csv',
 };
+const VIDEO_FORMATS = new Set(['mp4', 'webm', 'mov', 'm4v', 'avi', 'mkv', '3gp']);
+const VIDEO_EXT = /\.(mp4|webm|mov|m4v|avi|mkv|3gp)$/i;
 const MAX_MB: Record<Purpose, number> = { avatar: 2, course_media: 50, submission: 10 };
 
 const json = (body: unknown, status = 200, extra: HeadersInit = {}) =>
@@ -89,10 +91,20 @@ async function signUpload(req: Request, env: Env) {
     if (!allowed) return json({ error: 'You cannot upload media for this course.' }, 403);
     folder = `${ROOT}/courses/${body.course_id ?? `drafts/${user.id}`}`;
   }
+  let formats = FORMATS[purpose];
+  if (purpose === 'course_media') {
+    // Phase 1.3: while video lessons are on, videos come only from YouTube, Google Drive or Vimeo links.
+    // Cloudinary enforces the signed allowed_formats, so a video file is refused even if the browser is bypassed.
+    const flag = await asUser<{ value: unknown }[]>(env, user.token, 'platform_settings?key=eq.features.video_lessons&select=value');
+    if (flag.ok && Array.isArray(flag.data) && flag.data[0]?.value === true) {
+      if (body.filename && VIDEO_EXT.test(body.filename)) return json({ error: 'Video files cannot be uploaded. Paste a YouTube, Google Drive or Vimeo link instead.' }, 415);
+      formats = formats.split(',').filter((f) => !VIDEO_FORMATS.has(f)).join(',');
+    }
+  }
   const timestamp = Math.floor(Date.now() / 1000);
-  const params = { folder, timestamp, type, allowed_formats: FORMATS[purpose] };
+  const params = { folder, timestamp, type, allowed_formats: formats };
   const signature = await signParams(params, env.CLOUDINARY_API_SECRET!);
-  return json({ cloud_name: env.CLOUDINARY_CLOUD_NAME, api_key: env.CLOUDINARY_API_KEY, timestamp, signature, folder, type, allowed_formats: FORMATS[purpose], resource_type: 'auto' });
+  return json({ cloud_name: env.CLOUDINARY_CLOUD_NAME, api_key: env.CLOUDINARY_API_KEY, timestamp, signature, folder, type, allowed_formats: formats, resource_type: 'auto' });
 }
 
 async function submissionUrl(req: Request, env: Env) {
@@ -158,7 +170,7 @@ function securityHeaders(res: Response, env: Env, isHtml: boolean): Response {
       "img-src 'self' data: blob: https:",
       "media-src 'self' https://res.cloudinary.com https:",
       `connect-src 'self' ${sb} ${sbWs} https://api.cloudinary.com https://res.cloudinary.com https://fonts.googleapis.com https://fonts.gstatic.com ${cdn} ${api}`,
-      `frame-src ${api} ${jitsi} https://www.youtube-nocookie.com https://www.youtube.com https://player.vimeo.com https://docs.google.com https://phet.colorado.edu https://www.geogebra.org https://www.desmos.com https://trinket.io https://codepen.io https://replit.com https://onecompiler.com https://www.canva.com https://h5p.org https://scratch.mit.edu`,
+      `frame-src ${api} ${jitsi} https://www.youtube-nocookie.com https://www.youtube.com https://player.vimeo.com https://drive.google.com https://docs.google.com https://phet.colorado.edu https://www.geogebra.org https://www.desmos.com https://trinket.io https://codepen.io https://replit.com https://onecompiler.com https://www.canva.com https://h5p.org https://scratch.mit.edu`,
       `worker-src 'self' blob: ${cdn}`,
       "manifest-src 'self'",
       "base-uri 'self'",

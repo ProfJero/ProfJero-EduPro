@@ -414,3 +414,13 @@ Start with prompt 0 once, then run one prompt per task (for example "Phase 1, ta
 - **Key points** (`lesson_key_points`): the course's teachers write them in the lesson editor (plain text, up to 2,000 characters). They are shown at the end of the lesson with Listen and "Copy to my notes", and readable by whoever can read the lesson. They come in the same request as the lesson content, so there are no extra requests.
 - Not included yet: Key points in "Save for offline" copies, and editing notes fully offline (task 3.1).
 - Migration 20261208002100. Tests: `tests/db/zz_phase1_summary_notes.test.mjs` (6), `src/test/notes.test.ts` (6), and the browser test "1.2 Summary notes".
+
+### 1.3 as built (staging) — `features.video_lessons`, off by default
+- **Links only, no video uploads.** While the switch is on, a lesson's Video block takes a YouTube, Google Drive or Vimeo link. Nobody (teacher or admin) can upload a video file: the upload box hides video types and refuses video files, and the upload worker removes video formats from the signed Cloudinary request, so Cloudinary refuses them even if the app is bypassed. Videos uploaded before keep playing and can be re-saved.
+- **What is stored:** `{source: 'youtube', id, start?, end?}`, `{source: 'drive', id}` or `{source: 'vimeo', url}`, plus caption and transcript. A database trigger (`private.guard_video_block`) checks the IDs, keeps start and stop (YouTube only, 0–24 h, stop after start), and drops anything else.
+- **Link reader** (`src/lib/videoLinks.ts`): YouTube watch / youtu.be / m. / music. / shorts / live / embed links, with `t=` or `start=`. Drive `file/d/…`, `open?id=` and `uc?id=` links; folders are refused with a clear message. Vimeo as before.
+- **Editor:** paste a link and see "YouTube video found · starts at 1:30" or the reason it was refused. YouTube links get Start at / Stop at boxes. The two help texts (YouTube Unlisted; Drive "Anyone with the link — Viewer") are shown under the box.
+- **Student:** a YouTube thumbnail (i.ytimg.com, about 20 KB) with a play button; for Drive and Vimeo a plain placeholder. Nothing from youtube.com, youtube-nocookie.com, Drive or Vimeo loads before the tap. In low-data mode not even the thumbnail loads. Offline: "This video needs the internet".
+- **Videos tab** on the course page lists every video by topic; it loads (one request) only when the tab is opened, and each entry opens the lesson at that video.
+- `drive.google.com` added to the site's frame-src.
+- Migration 20261209000100. Tests: `tests/db/zz_phase1_video_links.test.mjs` (7), `src/test/videoLinks.test.ts` (27), and the browser test "1.3 Video lessons".

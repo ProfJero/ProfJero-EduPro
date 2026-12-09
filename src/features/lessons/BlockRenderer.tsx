@@ -1,10 +1,13 @@
-import { useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { AlertTriangle, CheckCircle2, Download, ExternalLink, Info, Lightbulb, Star, Wrench, XCircle, Copy, Check } from 'lucide-react';
-import { cldSrcSet, cldUrl, videoEmbedUrl } from '@/lib/media';
+import { AlertTriangle, CheckCircle2, Download, ExternalLink, Info, Lightbulb, Star, Wrench, XCircle, Copy, Check, PlayCircle, WifiOff } from 'lucide-react';
+import { cldSrcSet, cldUrl } from '@/lib/media';
+import { drivePlayerUrl, formatTime, videoOf, vimeoPlayerUrl, youtubePlayerUrl, youtubeThumb, type VideoContent } from '@/lib/videoLinks';
+import { useOnline } from '@/components/app/ConnectionBanner';
 import { cn, safeExternalUrl } from '@/lib/utils';
 import { isAllowedEmbed, type LessonBlock } from './blocks';
 import { TapToLoad } from '@/components/app/LowDataMedia';
+import { useLowData } from '@/features/preferences/PreferencesProvider';
 import { LabBlock } from '@/features/lab/LabBlock';
 
 type C = Record<string, unknown>;
@@ -13,12 +16,12 @@ const s = (v: unknown) => (typeof v === 'string' ? v : '');
 export function BlockRenderer({ blocks }: { blocks: Pick<LessonBlock, 'type' | 'content'>[] }) {
   return (
     <div className="prose-lesson space-y-6">
-      {blocks.map((b, i) => <Block key={i} type={b.type} c={b.content as C} />)}
+      {blocks.map((b, i) => <Block key={i} type={b.type} c={b.content as C} videoNo={b.type === 'video' ? blocks.slice(0, i + 1).filter((x) => x.type === 'video').length : 0} />)}
     </div>
   );
 }
 
-function Block({ type, c }: { type: string; c: C }) {
+function Block({ type, c, videoNo = 0 }: { type: string; c: C; videoNo?: number }) {
   switch (type) {
     case 'heading':
       return c.level === 3 ? <h3 className="pt-2 text-xl font-bold">{s(c.text)}</h3> : <h2 className="pt-3 text-2xl font-extrabold">{s(c.text)}</h2>;
@@ -32,7 +35,8 @@ function Block({ type, c }: { type: string; c: C }) {
         </figure></TapToLoad>
       ) : null;
     case 'video':
-      return <TapToLoad kind="video" label={s(c.caption)}><Video c={c} /></TapToLoad>;
+      // The player itself loads only on tap; in low-data mode not even the thumbnail loads first.
+      return <Video c={c} n={videoNo} />;
     case 'lab':
       return <LabBlock c={c} />;
     case 'audio':
@@ -133,20 +137,48 @@ function Paragraph({ text }: { text: string }) {
   );
 }
 
-function Video({ c }: { c: C }) {
-  const url = s(c.url);
-  if (!url) return null;
-  const embed = videoEmbedUrl(url);
+function Video({ c, n }: { c: C; n: number }) {
+  const v = videoOf(c as VideoContent);
+  const online = useOnline();
+  const lowData = useLowData();
+  const [playing, setPlaying] = useState(false);
+  const anchor = `video-${n}`;
+  // Opened from the course's Videos list: scroll to this video once the lesson has rendered.
+  useEffect(() => {
+    if (n && window.location.hash === `#${anchor}`) document.getElementById(anchor)?.scrollIntoView({ block: 'center' });
+  }, [anchor, n]);
+  if (!v) return null;
+  const caption = s(c.caption);
+  const title = caption || 'Lesson video';
+  const end = typeof c.end === 'number' ? c.end : undefined;
+  const frame = (src: string) => (
+    <div className="aspect-video overflow-hidden rounded-xl bg-ink-950">
+      <iframe src={src} title={title} className="h-full w-full" allow="autoplay; accelerometer; encrypted-media; picture-in-picture; fullscreen" allowFullScreen referrerPolicy="strict-origin-when-cross-origin" data-testid="video-player" />
+    </div>
+  );
+  let body: ReactNode;
+  if (v.source === 'file') {
+    body = <video controls preload="none" className="w-full rounded-xl bg-ink-950" src={v.url}>Your browser does not support video.</video>;
+  } else if (!online && !playing) {
+    body = <div className="flex aspect-video items-center justify-center rounded-xl border border-dashed border-ink-300 bg-ink-50 p-4 text-center text-sm text-ink-600" data-testid="video-offline"><span><WifiOff className="mx-auto mb-2 h-6 w-6 text-ink-400" />This video needs the internet. Connect and tap to play.</span></div>;
+  } else if (playing) {
+    body = frame(v.source === 'youtube' ? youtubePlayerUrl(v.id, v.start, end) : v.source === 'drive' ? drivePlayerUrl(v.id) : vimeoPlayerUrl(v.vimeoId));
+  } else {
+    const where = v.source === 'youtube' ? 'YouTube' : v.source === 'drive' ? 'Google Drive' : 'Vimeo';
+    const from = v.source === 'youtube' && v.start ? ` · from ${formatTime(v.start)}` : '';
+    body = (
+      <button type="button" onClick={() => setPlaying(true)} data-testid="video-play" aria-label={`Play video: ${title}`}
+        className="group relative block aspect-video w-full overflow-hidden rounded-xl bg-ink-900 text-left">
+        {v.source === 'youtube' && !lowData && <img src={youtubeThumb(v.id)} alt="" loading="lazy" decoding="async" className="absolute inset-0 h-full w-full object-cover opacity-90" />}
+        <span className="absolute inset-0 flex items-center justify-center"><PlayCircle className="h-16 w-16 text-white drop-shadow-lg transition group-hover:scale-110" /></span>
+        <span className="absolute bottom-2 left-2 rounded bg-black/70 px-2 py-0.5 text-xs text-white">Tap to play · {where}{from}</span>
+      </button>
+    );
+  }
   return (
-    <figure>
-      {embed ? (
-        <div className="aspect-video overflow-hidden rounded-xl bg-ink-950">
-          <iframe src={embed} title={s(c.caption) || 'Lesson video'} loading="lazy" className="h-full w-full" allow="accelerometer; encrypted-media; picture-in-picture; fullscreen" referrerPolicy="strict-origin-when-cross-origin" />
-        </div>
-      ) : (
-        <video controls preload="none" className="w-full rounded-xl bg-ink-950" src={url}>Your browser does not support video.</video>
-      )}
-      {s(c.caption) && <figcaption className="mt-2 text-sm text-ink-500">{s(c.caption)}</figcaption>}
+    <figure id={anchor} className="scroll-mt-24">
+      {body}
+      {caption && <figcaption className="mt-2 text-sm text-ink-500">{caption}</figcaption>}
       <Transcript text={s(c.transcript)} />
     </figure>
   );

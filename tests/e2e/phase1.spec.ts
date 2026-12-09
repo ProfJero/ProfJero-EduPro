@@ -1080,3 +1080,60 @@ test('1.2 Summary notes: Key points with Listen, copy to notes, autosave, search
     await db.end();
   }
 });
+
+test('1.3 Video lessons: link-only editor, no YouTube request before the tap, start/stop, Videos tab', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const pg = (await import('pg')).default;
+  const db = new pg.Client({ connectionString: process.env.DB_URL ?? 'postgresql://postgres:postgres@127.0.0.1:54322/postgres' });
+  await db.connect();
+  const PY = '00000000-0000-4000-d000-000000000001'; const L2 = '00000000-0000-4000-d200-000000000002';
+  const ID = 'dQw4w9WgXcQ';
+  await db.query(`insert into public.course_enrolments (course_id, user_id) values ($1, '00000000-0000-4000-a000-000000000003') on conflict do nothing`, [PY]);
+  await db.query(`update public.platform_settings set value = 'true' where key = 'features.video_lessons'`);
+  await db.query(`insert into public.lesson_blocks (lesson_id, type, position, content) values ($1, 'video', 90, $2)`, [L2, { source: 'youtube', id: ID, caption: 'Variables explained' }]);
+  try {
+    // Teacher: a video block is a link box (no upload), with a preview and start/stop for YouTube.
+    const { page: t, ctx: tc } = await asUser(browser, 'teacher@profjero.test');
+    await t.goto(`/teach/courses/${PY}/lessons/${L2}`);
+    const ed = t.getByTestId('video-editor');
+    await expect(ed).toBeVisible();
+    await expect(ed.locator('input[type=file]')).toHaveCount(0);
+    await expect(ed).toContainText("Upload to YouTube as Unlisted");
+    await expect(ed).toContainText("set sharing to 'Anyone with the link — Viewer'");
+    await ed.getByTestId('video-link').fill('https://drive.google.com/drive/folders/1AbCdEfGhIjKlMnOpQrStUvWxYz012345');
+    await expect(ed).toContainText('Google Drive folder');
+    await ed.getByTestId('video-link').fill(`https://youtu.be/${ID}?t=90`);
+    await expect(ed.getByTestId('video-found')).toContainText('starts at 1:30');
+    await ed.getByTestId('video-end').fill('2:00');
+    await expect(ed.getByTestId('video-found')).toContainText('stops at 2:00');
+    await expect.poll(async () => (await db.query(`select content from public.lesson_blocks where lesson_id = $1 and type = 'video'`, [L2])).rows[0]?.content, { timeout: 10_000 })
+      .toEqual({ source: 'youtube', id: ID, start: 90, end: 120, caption: 'Variables explained' });
+    await tc.close();
+
+    // Learner: thumbnail only; the YouTube player loads only after the tap, at the right start and stop.
+    const { page: s, ctx: sc } = await asUser(browser, 'learner@profjero.test');
+    const youtube: string[] = [];
+    await sc.route(/youtube(-nocookie)?\.com|ytimg\.com/, (r) => { youtube.push(r.request().url()); return r.fulfill({ status: 200, body: '' }); });
+    await s.goto(`/learn/courses/${PY}/lessons/${L2}`);
+    const play = s.getByTestId('video-play');
+    await expect(play).toContainText('from 1:30');
+    await s.waitForTimeout(500);
+    expect(youtube.filter((u) => !u.includes('ytimg.com')), 'no YouTube page or player before the tap').toEqual([]);
+    await play.click();
+    const src = await s.getByTestId('video-player').getAttribute('src');
+    expect(src).toContain(`https://www.youtube-nocookie.com/embed/${ID}?`);
+    expect(src).toContain('start=90'); expect(src).toContain('end=120'); expect(src).toContain('rel=0');
+
+    // Course page: Videos tab lists it by topic and opens the lesson at that video.
+    await s.goto(`/learn/courses/${PY}`);
+    await s.getByRole('tab', { name: 'Videos' }).click();
+    await expect(s.getByTestId('course-videos')).toContainText('Variables explained');
+    await s.getByTestId('course-videos').getByRole('link').first().click();
+    await expect(s).toHaveURL(new RegExp(`/lessons/${L2}#video-1$`));
+    await sc.close();
+  } finally {
+    await db.query(`delete from public.lesson_blocks where lesson_id = $1 and type = 'video'`, [L2]);
+    await db.query(`update public.platform_settings set value = 'false' where key = 'features.video_lessons'`);
+    await db.end();
+  }
+});
