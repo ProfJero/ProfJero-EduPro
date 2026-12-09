@@ -1188,3 +1188,34 @@ test('1.4 Group calls: leader starts, chat shows it, member sees the note and jo
     await db.end();
   }
 });
+
+test('Teacher live classes on Jitsi open in a new tab with microphone and camera off (no in-app option)', async ({ browser }) => {
+  const pg = (await import('pg')).default;
+  const db = new pg.Client({ connectionString: process.env.DB_URL ?? 'postgresql://postgres:postgres@127.0.0.1:54322/postgres' });
+  await db.connect();
+  const PY = '00000000-0000-4000-d000-000000000001';
+  await db.query(`insert into public.course_enrolments (course_id, user_id) values ($1, '00000000-0000-4000-a000-000000000003') on conflict do nothing`, [PY]);
+  // Saved earlier with "Hold the class inside ProfJero Edu" ticked: it must still open in a new tab.
+  const { rows } = await db.query(`insert into public.live_sessions (title, course_id, host_id, provider, join_url, starts_at, duration_minutes, embed_in_app)
+    values ('E2E Jitsi class', $1, '00000000-0000-4000-a000-000000000002', 'jitsi', 'https://meet.jit.si/ProfJeroEdu-e2e-class-1234abcd', now() - interval '5 minutes', 60, true) returning id`, [PY]);
+  try {
+    const { page: s, ctx } = await asUser(browser, 'learner@profjero.test');
+    await ctx.route(/meet\.jit\.si/, (r) => r.fulfill({ status: 200, contentType: 'text/html', body: '<p>jitsi stand-in</p>' }));
+    await s.goto(`/learn/live/${rows[0].id}`);
+    await expect(s.getByRole('button', { name: 'Enter the classroom' })).toHaveCount(0);
+    await expect(s.getByText('You join with your microphone and camera off.')).toBeVisible();
+    const [popup] = await Promise.all([ctx.waitForEvent('page'), s.getByRole('button', { name: 'Join class now' }).click()]);
+    await expect.poll(() => popup.url(), { timeout: 10_000 }).toContain('https://meet.jit.si/ProfJeroEdu-e2e-class-1234abcd#');
+    expect(popup.url()).toContain('config.startWithAudioMuted=true');
+    expect(popup.url()).toContain('config.startWithVideoMuted=true');
+    await ctx.close();
+
+    const { page: t, ctx: tc } = await asUser(browser, 'teacher@profjero.test');
+    await t.goto('/teach/live');
+    await expect(t.getByText('Hold the class inside ProfJero Edu')).toHaveCount(0);
+    await tc.close();
+  } finally {
+    await db.query(`delete from public.live_sessions where id = $1`, [rows[0].id]);
+    await db.end();
+  }
+});

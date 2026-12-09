@@ -20,7 +20,7 @@ export function useNow(intervalMs = 30_000) {
 
 export function useJoinSession() {
   const toast = useToast();
-  return async (id: string, opts: { mutedJitsi?: boolean } = {}) => {
+  return async (id: string) => {
     // Open the window synchronously (popup blockers), then navigate it.
     const w = window.open('about:blank', '_blank');
     if (w) w.opener = null;
@@ -30,8 +30,8 @@ export function useJoinSession() {
       toast.error('Could not join', errorMessage(error));
       return;
     }
-    // Group live classes on meet.jit.si: join with microphone and camera off, to save data (1.4).
-    const url = opts.mutedJitsi && String(data).startsWith('https://meet.jit.si/') ? jitsiJoinUrl(String(data)) : String(data);
+    // Jitsi classes and group calls on meet.jit.si: join with microphone and camera off, to save data.
+    const url = String(data).startsWith('https://meet.jit.si/') ? jitsiJoinUrl(String(data)) : String(data);
     if (w) w.location.href = url;
     else window.location.href = url;
   };
@@ -72,7 +72,7 @@ export function SessionCard({ s, compact, manage }: { s: LiveSessionRow; compact
       </div>
       <div className="flex shrink-0 flex-col items-end gap-2">
         {manage}
-        {phase === 'live' && <Button size="sm" variant="success" leftIcon={<Video className="h-4 w-4" />} onClick={() => join(s.id, { mutedJitsi: Boolean(s.group_id) })}>Join class</Button>}
+        {phase === 'live' && <Button size="sm" variant="success" leftIcon={<Video className="h-4 w-4" />} onClick={() => join(s.id)}>Join class</Button>}
         {phase === 'ended' && s.recording_url && <a href={s.recording_url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-sm font-semibold text-brand-700"><PlayCircle className="h-4 w-4" />Recording</a>}
         {phase === 'upcoming' && !manage && <Link to={`/learn/live/${s.id}`} className="inline-flex items-center gap-1 text-sm font-semibold text-brand-700">Details<ExternalLink className="h-3.5 w-3.5" /></Link>}
       </div>

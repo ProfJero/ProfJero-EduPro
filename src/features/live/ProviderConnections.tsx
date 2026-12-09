@@ -46,7 +46,7 @@ export function ProviderConnections() {
             </div>
           );
         })}
-        <p className="text-xs text-ink-500">Jitsi needs no account — choose “Jitsi Meet” when scheduling and tick “Hold the class inside ProfJero Edu”.</p>
+        <p className="text-xs text-ink-500">Jitsi needs no account to join — choose “Jitsi Meet” when scheduling. The class opens on meet.jit.si in a new tab; the first person in the call signs in to Jitsi to open it.</p>
       </CardBody>
     </Card>
   );

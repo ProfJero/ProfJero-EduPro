@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { CalendarPlus, ClipboardCheck, Pencil, Sparkles, XCircle } from 'lucide-react';
-import { Alert, Avatar, Button, Card, CardBody, CardHeader, Checkbox, Dialog, EmptyState, Field, Input, LoadingBlock, PageHeader, Pager, Select, Tabs, Textarea, useToast } from '@/components/ui';
+import { Alert, Avatar, Button, Card, CardBody, CardHeader, Dialog, EmptyState, Field, Input, LoadingBlock, PageHeader, Pager, Select, Tabs, Textarea, useToast } from '@/components/ui';
 import { pageOf, usePagedQuery, useSearchParamState } from '@/lib/paging';
 import { supabase, unwrap } from '@/lib/supabase';
 import { env } from '@/lib/env';
@@ -83,7 +83,7 @@ function SessionDialog({ session, defaultClass, onClose }: { session: LiveSessio
     const starts = localInputToIso(f.starts_at);
     if (!starts) return setErr('Choose a date and time');
     const [scope, id] = (f.target || targets.options[0]?.v || '').split(':');
-    const row = { title: f.title.trim(), description: f.description || null, agenda: f.agenda || null, provider: f.provider, join_url: f.join_url.trim(), starts_at: starts, duration_minutes: f.duration_minutes, recording_url: f.recording_url || null, embed_in_app: f.provider === 'jitsi' && f.embed_in_app, ...(f.provider_meeting_id ? { provider_meeting_id: f.provider_meeting_id } : {}) };
+    const row = { title: f.title.trim(), description: f.description || null, agenda: f.agenda || null, provider: f.provider, join_url: f.join_url.trim(), starts_at: starts, duration_minutes: f.duration_minutes, recording_url: f.recording_url || null, embed_in_app: false /* meet.jit.si cuts calls held inside other sites */, ...(f.provider_meeting_id ? { provider_meeting_id: f.provider_meeting_id } : {}) };
     setBusy(true);
     const res = isNew
       ? await supabase.from('live_sessions').insert({ ...row, host_id: user!.id, course_id: scope === 'course' ? id : null, class_id: scope === 'class' ? id : null })
@@ -123,7 +123,7 @@ function SessionDialog({ session, defaultClass, onClose }: { session: LiveSessio
               }}>Create</Button>
             )}</div>
         </Field>
-        {f.provider === 'jitsi' && <Checkbox label="Hold the class inside ProfJero Edu" description="Learners join the video right here, next to the class board and chat — no app to install." checked={f.embed_in_app} onChange={(e) => setF({ ...f, embed_in_app: e.target.checked })} />}
+        {f.provider === 'jitsi' && <p className="text-xs text-ink-500">The class opens on meet.jit.si in a new tab (or the Jitsi Meet app), with microphone and camera off. The first person in the call must sign in to Jitsi to open it, so join a few minutes early.</p>}
         <Field label="Description"><Textarea rows={2} value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} /></Field>
         <Field label="Agenda"><Textarea rows={2} value={f.agenda} onChange={(e) => setF({ ...f, agenda: e.target.value })} /></Field>
         {!isNew && <Field label="Recording link (after class)"><Input value={f.recording_url} onChange={(e) => setF({ ...f, recording_url: e.target.value })} placeholder="https://" /></Field>}
