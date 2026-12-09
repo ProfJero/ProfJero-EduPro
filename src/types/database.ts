@@ -1187,6 +1187,26 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"group_meetings": {
+                  Row: {
+                    "created_at": string,"created_by": string,"duration_minutes": number,"group_id": string,"id": string,"is_cancelled": boolean,"reminded_at": string | null,"starts_at": string,"title": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"created_by"?: string,"duration_minutes"?: number,"group_id": string,"id"?: string,"is_cancelled"?: boolean,"reminded_at"?: string | null,"starts_at": string,"title": string
+                  }
+                  Update: {
+                    "created_at"?: string,"created_by"?: string,"duration_minutes"?: number,"group_id"?: string,"id"?: string,"is_cancelled"?: boolean,"reminded_at"?: string | null,"starts_at"?: string,"title"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "group_meetings_group_id_fkey"
+      columns: ["group_id"]
+isOneToOne: false
+      referencedRelation: "study_groups"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"guardian_links": {
                   Row: {
                     "created_at": string,"guardian_id": string,"id": string,"learner_id": string,"relationship": string | null,"status": string
@@ -1271,14 +1291,14 @@ isOneToOne: false
                   ]
                 },"learner_prefs": {
                   Row: {
-                    "challenge_email": string,"email_confirmed_at": string | null,"email_requested_at": string | null,"hide_name": boolean,"last_emailed_at": string | null,"updated_at": string,"user_id": string
+                    "challenge_email": string,"email_confirmed_at": string | null,"email_requested_at": string | null,"hide_name": boolean,"last_emailed_at": string | null,"remind_deadlines": boolean,"remind_live": boolean,"remind_meetings": boolean,"remind_personal": boolean,"updated_at": string,"user_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "challenge_email"?: string,"email_confirmed_at"?: string | null,"email_requested_at"?: string | null,"hide_name"?: boolean,"last_emailed_at"?: string | null,"updated_at"?: string,"user_id": string
+                    "challenge_email"?: string,"email_confirmed_at"?: string | null,"email_requested_at"?: string | null,"hide_name"?: boolean,"last_emailed_at"?: string | null,"remind_deadlines"?: boolean,"remind_live"?: boolean,"remind_meetings"?: boolean,"remind_personal"?: boolean,"updated_at"?: string,"user_id": string
                   }
                   Update: {
-                    "challenge_email"?: string,"email_confirmed_at"?: string | null,"email_requested_at"?: string | null,"hide_name"?: boolean,"last_emailed_at"?: string | null,"updated_at"?: string,"user_id"?: string
+                    "challenge_email"?: string,"email_confirmed_at"?: string | null,"email_requested_at"?: string | null,"hide_name"?: boolean,"last_emailed_at"?: string | null,"remind_deadlines"?: boolean,"remind_live"?: boolean,"remind_meetings"?: boolean,"remind_personal"?: boolean,"updated_at"?: string,"user_id"?: string
                   }
                   Relationships: [
                     
@@ -1581,6 +1601,20 @@ isOneToOne: false
                   }
                   Update: {
                     "body"?: string | null,"created_at"?: string,"data"?: NonNullable<Json>,"id"?: string,"link"?: string | null,"read_at"?: string | null,"title"?: string,"type"?: string,"user_id"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
+                },"personal_events": {
+                  Row: {
+                    "created_at": string,"ends_at": string | null,"id": string,"remind_minutes": number,"reminded_for": string | null,"repeat_until": string | null,"repeat_weekly": boolean,"starts_at": string,"title": string,"updated_at": string,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"ends_at"?: string | null,"id"?: string,"remind_minutes"?: number,"reminded_for"?: string | null,"repeat_until"?: string | null,"repeat_weekly"?: boolean,"starts_at": string,"title": string,"updated_at"?: string,"user_id"?: string
+                  }
+                  Update: {
+                    "created_at"?: string,"ends_at"?: string | null,"id"?: string,"remind_minutes"?: number,"reminded_for"?: string | null,"repeat_until"?: string | null,"repeat_weekly"?: boolean,"starts_at"?: string,"title"?: string,"updated_at"?: string,"user_id"?: string
                   }
                   Relationships: [
                     
@@ -2651,6 +2685,9 @@ isOneToOne: false
               "anonymous": boolean,"closes_at": string,"description": string,"id": string,"nudge": boolean,"questions": Json,"title": string
             }[]
                            },
+"my_reminder_prefs":
+{ Args: Record<PropertyKey, never>; Returns: Json
+                           },
 "my_scores":
 { Args: Record<PropertyKey, never>; Returns: {
               "absent": boolean,"category": string,"class_average": number,"class_highest": number,"class_id": string,"class_name": string,"description": string,"entries": number,"max_score": number,"released_at": string,"remark": string,"score": number,"sheet_id": string,"title": string
@@ -2793,6 +2830,9 @@ isOneToOne: false
                            },
 "set_hide_name":
 { Args: { "p_hide": boolean }; Returns: undefined
+                           },
+"set_reminder_prefs":
+{ Args: { "p_deadlines"?: boolean,"p_live"?: boolean,"p_meetings"?: boolean,"p_personal"?: boolean }; Returns: Json
                            },
 "set_school_status":
 { Args: { "p_notes"?: string,"p_school": string,"p_status": Database["public"]['Enums']["school_status"] }; Returns: undefined

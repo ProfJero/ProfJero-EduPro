@@ -2,13 +2,15 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { addDays, addMonths, endOfMonth, endOfWeek, format, isSameDay, isSameMonth, startOfMonth, startOfWeek } from 'date-fns';
-import { BookOpen, Bus, CalendarDays, CalendarPlus, ChevronLeft, ChevronRight, ClipboardCheck, FileText, PartyPopper, PencilRuler, Bell, Sun as SunIcon, Video, XCircle, Trash2, Pencil } from 'lucide-react';
+import { BookOpen, Bus, CalendarDays, CalendarPlus, ChevronLeft, ChevronRight, ClipboardCheck, FileText, PartyPopper, PencilRuler, Bell, Sun as SunIcon, Video, XCircle, Trash2, Pencil, Zap, Users, UserRound } from 'lucide-react';
 import { Badge, Button, Card, CardBody, Checkbox, Dialog, Field, Input, PageHeader, Select, Textarea, useToast } from '@/components/ui';
 import { supabase, unwrap } from '@/lib/supabase';
 import { fmtTime, localInputToIso } from '@/lib/dates';
 import { cn, errorMessage } from '@/lib/utils';
 import { useAuth } from '@/features/authentication/AuthProvider';
 import { useManagedCourses, useTeachingClasses } from '@/features/teachers/queries';
+import { useFeature } from '@/lib/features';
+import { PersonalEventDialog } from './PersonalEventDialog';
 
 const KIND: Record<string, { icon: typeof Video; cls: string; label: string }> = {
   live: { icon: Video, cls: 'bg-brand-100 text-brand-800', label: 'Live class' },
@@ -22,7 +24,17 @@ const KIND: Record<string, { icon: typeof Video; cls: string; label: string }> =
   'event:trip': { icon: Bus, cls: 'bg-sky-100 text-sky-700', label: 'Trip' },
   'event:holiday': { icon: SunIcon, cls: 'bg-amber-100 text-amber-700', label: 'Holiday' },
   'event:reminder': { icon: Bell, cls: 'bg-ink-100 text-ink-700', label: 'Reminder' },
+  challenge: { icon: Zap, cls: 'bg-lime-100 text-lime-800', label: 'Daily challenge' },
+  meeting: { icon: Users, cls: 'bg-cyan-100 text-cyan-800', label: 'Group meeting' },
+  personal: { icon: UserRound, cls: 'bg-fuchsia-100 text-fuchsia-800', label: 'My event' },
 };
+const TIMETABLE_KINDS = new Set(['challenge', 'meeting', 'personal']);
+const VIEW_KEY = 'pj-calendar-view';
+function initialView(): 'month' | 'week' {
+  try { const v = localStorage.getItem(VIEW_KEY); if (v === 'month' || v === 'week') return v; } catch { /* storage blocked */ }
+  return typeof window !== 'undefined' && window.innerWidth < 640 ? 'week' : 'month';
+}
+type CalItem = { kind: string; id: string; title: string; starts_at: string; ends_at: string | null; context: string | null; link: string | null; status: string | null };
 const EVENT_KINDS = Object.entries(KIND).filter(([k]) => k.startsWith('event:')).map(([k, v]) => [k.slice(6), v.label] as const);
 
 export function CalendarPage() {
@@ -32,15 +44,20 @@ export function CalendarPage() {
   const [selected, setSelected] = useState(() => initial);
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
+  const timetable = useFeature('timetable');
+  const [viewPref, setViewPref] = useState(initialView);
+  const view = timetable.on ? viewPref : 'month';
+  const setView = (v: 'month' | 'week') => { setViewPref(v); try { localStorage.setItem(VIEW_KEY, v); } catch { /* storage blocked */ } };
+  const [mine, setMine] = useState<{ id?: string; date: Date } | null>(null);
   const panel = useRef<HTMLDivElement>(null);
   const pick = (d: Date) => { setSelected(d); if (window.innerWidth < 1024) requestAnimationFrame(() => panel.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })); };
   const { workspaces } = useAuth();
   const teaches = workspaces.some((w) => w.kind === 'teacher');
-  const from = startOfWeek(startOfMonth(month), { weekStartsOn: 1 });
-  const to = endOfWeek(endOfMonth(month), { weekStartsOn: 1 });
+  const from = view === 'week' ? startOfWeek(selected, { weekStartsOn: 1 }) : startOfWeek(startOfMonth(month), { weekStartsOn: 1 });
+  const to = view === 'week' ? endOfWeek(selected, { weekStartsOn: 1 }) : endOfWeek(endOfMonth(month), { weekStartsOn: 1 });
   const events = useQuery({
-    queryKey: ['calendar', from.toISOString()],
-    queryFn: async () => unwrap(await supabase.rpc('my_calendar', { p_from: from.toISOString(), p_to: addDays(to, 1).toISOString() })),
+    queryKey: ['calendar', from.toISOString(), to.toISOString()],
+    queryFn: async () => unwrap(await supabase.rpc('my_calendar', { p_from: from.toISOString(), p_to: addDays(to, 1).toISOString() })) as CalItem[],
   });
   const days = useMemo(() => { const out: Date[] = []; for (let d = from; d <= to; d = addDays(d, 1)) out.push(d); return out; }, [from.getTime(), to.getTime()]); // eslint-disable-line react-hooks/exhaustive-deps
   const on = (d: Date) => (events.data ?? []).filter((e) => isSameDay(new Date(e.starts_at), d));
@@ -48,17 +65,26 @@ export function CalendarPage() {
   const ics = () => {
     const esc = (s: string) => s.replace(/[,;\\]/g, (m) => `\\${m}`).replace(/\n/g, '\\n');
     const stamp = (d: string) => new Date(d).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
-    const body = (events.data ?? []).map((e) => `BEGIN:VEVENT\r\nUID:${e.kind}-${e.id}@profjero-edu\r\nDTSTAMP:${stamp(new Date().toISOString())}\r\nDTSTART:${stamp(e.starts_at)}\r\nDTEND:${stamp(e.ends_at ?? e.starts_at)}\r\nSUMMARY:${esc(e.title)}\r\nDESCRIPTION:${esc(`${KIND[e.kind]?.label ?? e.kind} · ${e.context ?? ''}`)}\r\nEND:VEVENT`).join('\r\n');
+    const body = (events.data ?? []).map((e) => `BEGIN:VEVENT\r\nUID:${e.kind}-${e.id}-${stamp(e.starts_at)}@profjero-edu\r\nDTSTAMP:${stamp(new Date().toISOString())}\r\nDTSTART:${stamp(e.starts_at)}\r\nDTEND:${stamp(e.ends_at ?? e.starts_at)}\r\nSUMMARY:${esc(e.title)}\r\nDESCRIPTION:${esc(`${KIND[e.kind]?.label ?? e.kind} · ${e.context ?? ''}`)}\r\nEND:VEVENT`).join('\r\n');
     const blob = new Blob([`BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//ProfJero Edu//Calendar//EN\r\n${body}\r\nEND:VCALENDAR`], { type: 'text/calendar' });
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `profjero-${format(month, 'yyyy-MM')}.ics`; a.click(); URL.revokeObjectURL(a.href);
   };
   return (
     <div className="space-y-6">
       <PageHeader title="Calendar" description="Lessons, tests, live classes, deadlines and events from all your classes and courses." actions={<>
+        {timetable.on && <Button variant={teaches ? 'secondary' : 'primary'} leftIcon={<UserRound className="h-4 w-4" />} onClick={() => setMine({ date: selected })} data-testid="add-my-event">Add my event</Button>}
         {teaches && <Button leftIcon={<CalendarPlus className="h-4 w-4" />} onClick={() => setCreating(true)}>Schedule</Button>}
         <Button variant="secondary" onClick={ics} disabled={!events.data?.length}>Export (.ics)</Button></>} />
       {creating && <ScheduleDialog date={selected} onClose={() => setCreating(false)} />}
       {editing && <ScheduleDialog date={selected} editId={editing} onClose={() => setEditing(null)} />}
+      {mine && <PersonalEventDialog date={mine.date} editId={mine.id} onClose={() => setMine(null)} />}
+      {timetable.on && (
+        <div className="-mt-2 inline-flex rounded-xl border border-ink-200 bg-surface p-1" role="group" aria-label="Calendar view">
+          {(['week', 'month'] as const).map((v) => <button key={v} type="button" aria-pressed={view === v} data-testid={`view-${v}`} onClick={() => setView(v)}
+            className={cn('rounded-lg px-3 py-1.5 text-sm font-semibold', view === v ? 'bg-brand-600 text-white' : 'text-ink-600 hover:bg-ink-50')}>{v === 'week' ? 'My week' : 'Month'}</button>)}
+        </div>
+      )}
+      {view === 'week' ? <WeekView items={events.data ?? []} loading={events.isLoading} selected={selected} setSelected={setSelected} onEditMine={(e) => setMine({ id: e.id, date: new Date(e.starts_at) })} /> : (<>
       {teaches && <p className="-mt-3 text-sm text-ink-500">Tip: tap any date to see it, then tap <b>Schedule on this day</b>. Tap an event you created to change or move it.</p>}
       <div className="grid gap-5 lg:grid-cols-[1fr_20rem]">
         <Card><CardBody>
@@ -74,7 +100,7 @@ export function CalendarPage() {
               <button key={d.toISOString()} onClick={() => pick(d)} onDoubleClick={() => { if (teaches) { setSelected(d); setCreating(true); } }} aria-pressed={isSameDay(d, selected)} aria-label={`${format(d, 'd MMMM')}, ${list.length} events`}
                 className={cn('min-h-[4.5rem] bg-surface p-1.5 text-left align-top transition hover:bg-brand-50/50', !isSameMonth(d, month) && 'text-ink-300', isSameDay(d, selected) && 'ring-2 ring-inset ring-brand-500')}>
                 <span className={cn('inline-grid h-6 w-6 place-items-center rounded-full text-xs font-bold', isSameDay(d, new Date()) && 'bg-brand-600 text-white')}>{format(d, 'd')}</span>
-                <div className="mt-0.5 space-y-0.5">{list.slice(0, 2).map((e) => <span key={e.kind + e.id} className={cn('block truncate rounded px-1 text-[0.65rem] font-semibold', KIND[e.kind]?.cls)}>{e.title}</span>)}{list.length > 2 && <span className="block text-[0.65rem] text-ink-500">+{list.length - 2} more</span>}</div>
+                <div className="mt-0.5 space-y-0.5">{list.slice(0, 2).map((e) => <span key={e.kind + e.id + e.starts_at} className={cn('block truncate rounded px-1 text-[0.65rem] font-semibold', KIND[e.kind]?.cls)}>{e.title}</span>)}{list.length > 2 && <span className="block text-[0.65rem] text-ink-500">+{list.length - 2} more</span>}</div>
               </button>
             ); })}
           </div>
@@ -84,14 +110,15 @@ export function CalendarPage() {
           <h2 className="flex items-center gap-2 font-bold"><CalendarDays className="h-5 w-5 text-brand-600" />{format(selected, 'EEEE d MMMM')}</h2>
           {teaches && <Button size="sm" className="mt-3 w-full" leftIcon={<CalendarPlus className="h-4 w-4" />} onClick={() => setCreating(true)}>Schedule on this day</Button>}
           {dayEvents.length ? <ul className="mt-3 space-y-2">{dayEvents.map((e) => { const k = KIND[e.kind] ?? KIND.live; return (
-            <li key={e.kind + e.id} className="group relative"><EventActions e={e} onEdit={() => setEditing(e.id)} /><Link to={e.link ?? '/calendar'} className={cn('flex gap-3 rounded-xl border border-ink-200 p-3 hover:border-brand-300', e.status === 'cancelled' && 'opacity-60 line-through')}>
+            <li key={e.kind + e.id + e.starts_at} className="group relative">{e.kind === 'personal' ? <MineActions e={e} onEdit={() => setMine({ id: e.id, date: new Date(e.starts_at) })} /> : <EventActions e={e} onEdit={() => setEditing(e.id)} />}<Link to={e.link ?? '/calendar'} className={cn('flex gap-3 rounded-xl border border-ink-200 p-3 hover:border-brand-300', e.status === 'cancelled' && 'opacity-60 line-through')}>
               <span className={cn('grid h-9 w-9 shrink-0 place-items-center rounded-lg', k.cls)}><k.icon className="h-4 w-4" /></span>
               <span className="min-w-0"><span className="block truncate font-semibold">{e.title}</span><span className="text-xs text-ink-500">{fmtTime(e.starts_at)} · {e.context}</span>{e.status && e.status !== 'scheduled' && <Badge className="ml-1">{e.status}</Badge>}</span>
             </Link></li>
           ); })}</ul> : <p className="mt-3 text-sm text-ink-500">Nothing scheduled.</p>}
-          <div className="mt-5 space-y-1 border-t border-ink-100 pt-3 text-xs">{Object.values(KIND).map((k) => <p key={k.label} className="flex items-center gap-2"><span className={cn('h-3 w-3 rounded', k.cls)} />{k.label}</p>)}</div>
+          <div className="mt-5 space-y-1 border-t border-ink-100 pt-3 text-xs">{Object.entries(KIND).filter(([kk]) => timetable.on || !TIMETABLE_KINDS.has(kk)).map(([, k]) => <p key={k.label} className="flex items-center gap-2"><span className={cn('h-3 w-3 rounded', k.cls)} />{k.label}</p>)}</div>
         </CardBody></Card>
       </div>
+      </>)}
     </div>
   );
 }
@@ -182,5 +209,62 @@ function ScheduleDialog({ date, onClose, editId }: { date: Date; onClose: () => 
         <Field label="Notes for learners"><Textarea rows={2} value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} maxLength={2000} placeholder="Bring your lab coat and calculators." /></Field>
       </div>
     </Dialog>
+  );
+}
+
+/** 2.2 "My week": one list per day, Monday to Sunday. Same single calendar request as the month view (one week). */
+function WeekView({ items, loading, selected, setSelected, onEditMine }: { items: CalItem[]; loading: boolean; selected: Date; setSelected: (d: Date) => void; onEditMine: (e: CalItem) => void }) {
+  const start = startOfWeek(selected, { weekStartsOn: 1 });
+  const week = Array.from({ length: 7 }, (_, i) => addDays(start, i));
+  return (
+    <Card data-testid="week-view"><CardBody>
+      <div className="mb-4 flex items-center justify-between gap-2">
+        <h2 className="text-lg font-bold">{format(start, 'd MMM')} – {format(addDays(start, 6), 'd MMM yyyy')}</h2>
+        <div className="flex gap-1"><Button size="sm" variant="ghost" onClick={() => setSelected(addDays(start, -7))} aria-label="Previous week"><ChevronLeft className="h-4 w-4" /></Button>
+          <Button size="sm" variant="ghost" onClick={() => setSelected(new Date())}>This week</Button>
+          <Button size="sm" variant="ghost" onClick={() => setSelected(addDays(start, 7))} aria-label="Next week"><ChevronRight className="h-4 w-4" /></Button></div>
+      </div>
+      {loading ? <p className="text-sm text-ink-500">Loading…</p> : (
+        <ol className="space-y-4">
+          {week.map((d) => {
+            const list = items.filter((e) => isSameDay(new Date(e.starts_at), d));
+            const today = isSameDay(d, new Date());
+            return (
+              <li key={d.toISOString()} data-testid={`week-day-${format(d, 'yyyy-MM-dd')}`}>
+                <h3 className={cn('mb-1.5 text-sm font-bold', today ? 'text-brand-700' : 'text-ink-700')}>{format(d, 'EEEE d MMM')}{today && <Badge tone="brand" className="ml-2">Today</Badge>}</h3>
+                {list.length ? <ul className="space-y-2">{list.map((e) => { const k = KIND[e.kind] ?? KIND.live; return (
+                  <li key={e.kind + e.id + e.starts_at} className="group relative">
+                    {e.kind === 'personal' && <MineActions e={e} onEdit={() => onEditMine(e)} />}
+                    <Link to={e.link ?? '/calendar'} className={cn('flex gap-3 rounded-xl border border-ink-200 p-3 hover:border-brand-300', e.status === 'cancelled' && 'opacity-60 line-through')}>
+                      <span className="w-12 shrink-0 pt-0.5 text-sm font-bold tabular-nums text-ink-700">{e.kind === 'term' ? '' : fmtTime(e.starts_at)}</span>
+                      <span className={cn('grid h-8 w-8 shrink-0 place-items-center rounded-lg', k.cls)}><k.icon className="h-4 w-4" /></span>
+                      <span className="min-w-0 pr-16"><span className="block truncate font-semibold">{e.title}</span><span className="text-xs text-ink-500">{k.label}{e.context ? ` · ${e.context}` : ''}</span>
+                        {e.status && !['scheduled', 'published'].includes(e.status) && <Badge className="ml-1">{e.status === 'done' ? 'Done' : e.status}</Badge>}</span>
+                    </Link>
+                  </li>
+                ); })}</ul> : <p className="text-sm text-ink-400">Nothing</p>}
+              </li>
+            );
+          })}
+        </ol>
+      )}
+    </CardBody></Card>
+  );
+}
+
+/** Edit / delete for the student's own events (they are always the owner's: the calendar only returns their own). */
+function MineActions({ e, onEdit }: { e: { id: string }; onEdit: () => void }) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const del = useMutation({
+    mutationFn: async () => unwrap(await (supabase as unknown as { from: (t: string) => ReturnType<typeof supabase.from> }).from('personal_events').delete().eq('id', e.id)),
+    onSuccess: () => { toast.success('Event deleted'); void qc.invalidateQueries({ queryKey: ['calendar'] }); },
+    onError: (err) => toast.error('Could not delete', errorMessage(err)),
+  });
+  return (
+    <div className="absolute right-2 top-2 z-10 flex gap-1">
+      <button className="rounded-lg bg-surface p-1 text-ink-500 shadow hover:text-brand-700" title="Edit" aria-label="Edit my event" onClick={onEdit}><Pencil className="h-4 w-4" /></button>
+      <button className="rounded-lg bg-surface p-1 text-ink-500 shadow hover:text-red-600" title="Delete" aria-label="Delete my event" onClick={() => { if (window.confirm('Delete this event? A weekly event is deleted for every week.')) del.mutate(); }}><Trash2 className="h-4 w-4" /></button>
+    </div>
   );
 }

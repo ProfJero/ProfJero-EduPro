@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { asUser } from './helpers';
+import { asUser, localDateTime, toast } from './helpers';
 
 test('2.1 Daily challenges: teacher fills days, learner takes today’s from Home, sees answers, the board and hides their name', async ({ browser }) => {
   test.setTimeout(120_000);
@@ -60,6 +60,69 @@ test('2.1 Daily challenges: teacher fills days, learner takes today’s from Hom
   } finally {
     await db.query(`update public.platform_settings set value = 'false' where key = 'features.daily_challenges'`);
     await db.query(`update public.learner_prefs set hide_name = false where user_id = '00000000-0000-4000-a000-000000000007'`);
+    await db.end();
+  }
+});
+
+test('2.2 Timetable: leader schedules a group meeting, member sees it in My week, adds an own event and turns a reminder type off', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const pg = (await import('pg')).default;
+  const db = new pg.Client({ connectionString: process.env.DB_URL ?? 'postgresql://postgres:postgres@127.0.0.1:54322/postgres' });
+  await db.connect();
+  const PY = '00000000-0000-4000-d000-000000000001'; const G = '00000000-0000-4000-cf00-000000000302';
+  const LEADER = '00000000-0000-4000-a000-000000000003'; const MEMBER = '00000000-0000-4000-a000-000000000004';
+  for (const u of [LEADER, MEMBER]) {
+    await db.query(`insert into public.course_enrolments (course_id, user_id) values ($1, $2) on conflict (course_id, user_id) do update set status = 'active'`, [PY, u]);
+  }
+  await db.query(`insert into public.study_groups (id, course_id, name, created_by) values ($1, $2, 'E2E timetable group', '00000000-0000-4000-a000-000000000002') on conflict do nothing`, [G, PY]);
+  await db.query(`insert into public.study_group_members (group_id, user_id, role) values ($1, $2, 'leader'), ($1, $3, 'member') on conflict do nothing`, [G, LEADER, MEMBER]);
+  await db.query(`delete from public.personal_events where user_id = $1`, [MEMBER]);
+  await db.query(`update public.platform_settings set value = 'true' where key = 'features.timetable'`);
+  try {
+    // The leader schedules a meeting in two hours.
+    const { page: l, ctx: lc } = await asUser(browser, 'learner@profjero.test');
+    await l.goto(`/connect/groups/${G}`);
+    const card = l.getByTestId('group-meetings');
+    await card.getByRole('button', { name: 'Schedule a meeting' }).click();
+    await l.getByTestId('meeting-title').fill('Plan our science project');
+    await l.getByTestId('meeting-at').fill(localDateTime(120));
+    await l.getByTestId('meeting-save').click();
+    await toast(l, /scheduled/i);
+    await lc.close();
+
+    // The member: no schedule button, the meeting in the list, a notification, and My week shows it.
+    const { page: m, ctx: mc } = await asUser(browser, 'learner2@profjero.test');
+    await m.goto(`/connect/groups/${G}`);
+    await expect(m.getByTestId('group-meetings').getByRole('button', { name: 'Schedule a meeting' })).toHaveCount(0);
+    await m.getByTestId('group-meetings-show').click();
+    await expect(m.getByTestId('group-meetings-list')).toContainText('Plan our science project');
+
+    await m.goto('/calendar');
+    await m.getByTestId('view-week').click();
+    await expect(m.getByTestId('week-view')).toContainText('Plan our science project');
+
+    // An own event, only for them.
+    await m.getByTestId('add-my-event').click();
+    await m.getByTestId('my-event-title').fill('Maths revision');
+    await m.getByTestId('my-event-weekly').check();
+    await m.getByTestId('my-event-save').click();
+    await toast(m, 'Added to your timetable');
+    await expect(m.getByTestId('week-view')).toContainText('Maths revision');
+    const own = await db.query(`select count(*)::int n, bool_and(repeat_weekly) w from public.personal_events where user_id = $1`, [MEMBER]);
+    expect(own.rows[0]).toEqual({ n: 1, w: true });
+
+    // Reminder types: all on; turning group meetings off is saved.
+    await m.goto('/settings?tab=notifications');
+    const box = m.getByTestId('remind-meetings');
+    await expect(box).toBeChecked();
+    await box.click();
+    await expect(box).not.toBeChecked();
+    await expect.poll(async () => (await db.query(`select remind_meetings from public.learner_prefs where user_id = $1`, [MEMBER])).rows[0]?.remind_meetings).toBe(false);
+    await mc.close();
+  } finally {
+    await db.query(`update public.platform_settings set value = 'false' where key = 'features.timetable'`);
+    await db.query(`delete from public.personal_events where user_id = $1`, [MEMBER]);
+    await db.query(`update public.learner_prefs set remind_meetings = true where user_id = $1`, [MEMBER]);
     await db.end();
   }
 });

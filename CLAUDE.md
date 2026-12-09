@@ -6,7 +6,7 @@ The full plan is in `docs/BUILD_PLAN.md`; how the code is organised is in `docs/
 
 1. Read the repo first and write a short plan before changing code. Stop and ask if the plan touches more than one feature.
 2. Every database change is a migration file in `supabase/migrations/`. Test it on the staging project (`profjero-staging`) first, then production (`nhfrjayhywzsfhacftdj`).
-3. Take a database backup (`scripts/backup.sh`, which runs `supabase db dump`) before any production migration. The owner runs it; ask them first.
+3. Take a database backup (`scripts/backup.sh`, which runs `supabase db dump`) before any production migration. The owner runs it; ask them first, and never start a production release until the owner has confirmed in the chat that the backup for that release is done.
 4. New features go behind a feature flag in `platform_settings` (key `features.<name>`), **off by default**, switched on by the admin in the Platform console (Usage limits & switches).
 5. No new paid service, no file stored per student, no new polling loop. Anything that adds requests per page load must justify them.
 6. Row Level Security on every new table, with a test for learner, teacher and admin access (`tests/db/`). Learners are minors: no learner can read another learner's private data.
