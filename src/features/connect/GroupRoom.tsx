@@ -8,6 +8,8 @@ import { errorMessage } from '@/lib/utils';
 import { useAuth } from '@/features/authentication/AuthProvider';
 import { ClassroomPanel, useRoomMembers } from '@/features/classroom/ClassroomPanel';
 import { GroupLive } from './GroupLive';
+import { GroupCall } from './GroupCall';
+import { useFeature } from '@/lib/features';
 
 export function GroupRoom() {
   const { groupId } = useParams();
@@ -15,6 +17,7 @@ export function GroupRoom() {
   const qc = useQueryClient();
   const toast = useToast();
   const nav = useNavigate();
+  const groupCalls = useFeature('group_calls');
   const g = useQuery({
     queryKey: ['study-group', groupId],
     queryFn: async () => unwrap(await supabase.from('study_groups').select('*, cls:school_classes(name), course:courses(title), members:study_group_members(user_id, role, joined_at)').eq('id', groupId!).single()) as unknown as {
@@ -43,6 +46,7 @@ export function GroupRoom() {
       <ClassroomPanel type="group" roomId={grp.id} canModerate={isLeader} title={grp.name}
         side={(
           <div className="space-y-4">
+          {groupCalls.on && (me || isLeader) && <GroupCall groupId={grp.id} canStart={isLeader} />}
           {(me || isLeader) && <GroupLive groupId={grp.id} groupName={grp.name} canManage={isLeader} />}
           <Card>
             <CardHeader title="Members" description={`${grp.members.length} of ${grp.max_members}`} />

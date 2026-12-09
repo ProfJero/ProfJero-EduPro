@@ -424,3 +424,12 @@ Start with prompt 0 once, then run one prompt per task (for example "Phase 1, ta
 - **Videos tab** on the course page lists every video by topic; it loads (one request) only when the tab is opened, and each entry opens the lesson at that video.
 - `drive.google.com` added to the site's frame-src.
 - Migration 20261209000100. Tests: `tests/db/zz_phase1_video_links.test.mjs` (7), `src/test/videoLinks.test.ts` (27), and the browser test "1.3 Video lessons".
+
+### 1.4 as built (staging) — `features.group_calls`, off by default
+- **Who:** group leaders (and the group's creator), the class or course teacher and admins can **Start group call**. Any member can **Join call** while a call is running (2 hours after it starts, or until a leader or teacher taps End call).
+- **Where:** the call opens on meet.jit.si in a new tab, or in the Jitsi Meet app on phones, with microphone and camera off (`#config.startWithAudioMuted=true&config.startWithVideoMuted=true`). meet.jit.si asks the first person in a new call to sign in (Google, GitHub or Facebook) as moderator; everyone else waits in the lobby until then.
+- **Before joining:** "Calls are for study. Your teacher can see when calls start. Don't share the link outside your group."
+- **Privacy:** one room per group, `ProfJeroEdu-Group-` plus 16 random characters, kept in `private.group_call_rooms` and returned only by `public.group_call()` / `start_group_call()` to members, leaders, the teacher and admins. Leaders or the teacher can make a new link if it was shared. Starting posts one message in the group chat (at most once per 15 minutes), which the teacher can read. No call history, join lists or recordings are stored.
+- **Requests:** none on the group page; one RPC when someone taps Start or Join.
+- **meet.jit.si and embedding:** meet.jit.si's own config has `disableIframeAPI: true`, and its message reads "Embedding is only meant for demo purposes, so this call will disconnect in {{timeout}} minutes". So group live classes (Round 4) now always open in a new tab too, with microphone and camera off; the "Hold the call inside ProfJero Edu" option is removed for groups. Teacher live classes that use "Hold the class inside" on meet.jit.si have the same limit, but they are unchanged until the owner decides.
+- Migration 20261209000200. Tests: `tests/db/zz_phase1_group_calls.test.mjs` (5), `src/test/groupCall.test.ts` (2), and the browser test "1.4 Group calls".

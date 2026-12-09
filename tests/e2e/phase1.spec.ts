@@ -1137,3 +1137,52 @@ test('1.3 Video lessons: link-only editor, no YouTube request before the tap, st
     await db.end();
   }
 });
+
+test('1.4 Group calls: leader starts, chat shows it, member sees the note and joins with mic and camera off', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const pg = (await import('pg')).default;
+  const db = new pg.Client({ connectionString: process.env.DB_URL ?? 'postgresql://postgres:postgres@127.0.0.1:54322/postgres' });
+  await db.connect();
+  const PY = '00000000-0000-4000-d000-000000000001'; const G = '00000000-0000-4000-cf00-000000000301';
+  for (const u of ['00000000-0000-4000-a000-000000000003', '00000000-0000-4000-a000-000000000004']) {
+    await db.query(`insert into public.course_enrolments (course_id, user_id) values ($1, $2) on conflict (course_id, user_id) do update set status = 'active'`, [PY, u]);
+  }
+  await db.query(`insert into public.study_groups (id, course_id, name, created_by) values ($1, $2, 'E2E call group', '00000000-0000-4000-a000-000000000002') on conflict do nothing`, [G, PY]);
+  await db.query(`insert into public.study_group_members (group_id, user_id, role) values ($1, '00000000-0000-4000-a000-000000000003', 'leader'), ($1, '00000000-0000-4000-a000-000000000004', 'member') on conflict do nothing`, [G]);
+  await db.query(`update public.platform_settings set value = 'true' where key = 'features.group_calls'`);
+  try {
+    // A member before any call: Join only, and "no call right now".
+    const { page: m, ctx: mc } = await asUser(browser, 'learner2@profjero.test');
+    await m.goto(`/connect/groups/${G}`);
+    const card = m.getByTestId('group-call');
+    await expect(card.getByRole('button', { name: 'Start group call' })).toHaveCount(0);
+    await card.getByRole('button', { name: 'Join call' }).click();
+    await expect(m.getByTestId('group-call-none')).toBeVisible();
+    await m.getByRole('button', { name: 'Close' }).first().click();
+
+    // The leader starts the call.
+    const { page: l, ctx: lc } = await asUser(browser, 'learner@profjero.test');
+    await l.goto(`/connect/groups/${G}`);
+    await l.getByTestId('group-call').getByRole('button', { name: 'Start group call' }).click();
+    await expect(l.getByTestId('group-call-dialog')).toContainText('sign in to Jitsi');
+    await lc.close();
+
+    // The member joins: the note, then a meet.jit.si link with mic and camera off, opening in a new tab.
+    await m.reload();
+    await expect(m.getByText('started a group call').first()).toBeVisible();
+    await m.getByTestId('group-call').getByRole('button', { name: 'Join call' }).click();
+    await expect(m.getByTestId('group-call-note')).toHaveText('Calls are for study. Your teacher can see when calls start. Don’t share the link outside your group.');
+    const join = m.getByTestId('group-call-join');
+    expect(await join.getAttribute('target')).toBe('_blank');
+    const href = (await join.getAttribute('href'))!;
+    expect(href).toMatch(/^https:\/\/meet\.jit\.si\/ProfJeroEdu-Group-[a-z0-9]{16}#/);
+    expect(href).toContain('config.startWithAudioMuted=true');
+    expect(href).toContain('config.startWithVideoMuted=true');
+    await expect(m.getByRole('button', { name: 'End call' })).toHaveCount(0);
+    await mc.close();
+  } finally {
+    await db.query(`delete from public.study_groups where id = $1`, [G]);
+    await db.query(`update public.platform_settings set value = 'false' where key = 'features.group_calls'`);
+    await db.end();
+  }
+});

@@ -26,7 +26,10 @@ export function LiveSessionPage() {
   if (!s) return <EmptyState icon={<Video className="h-7 w-7" />} title="Session not found" description="It may have been removed, or you are not part of this class." />;
   const phase = sessionPhase(s, now);
   const isHost = s.host_id === user?.id;
-  const inApp = s.provider === 'jitsi' && s.embed_in_app;
+  // meet.jit.si cuts calls held inside another site after a few minutes, so group live classes always open
+  // in a new tab (or the Jitsi Meet app), with microphone and camera off (1.4).
+  const isGroup = Boolean(s.group_id);
+  const inApp = s.provider === 'jitsi' && s.embed_in_app && !isGroup;
   const enterRoom = async () => {
     const { error } = await supabase.rpc('join_live_session', { p_session: s.id });
     if (!error) setInRoom(true);
@@ -48,7 +51,7 @@ export function LiveSessionPage() {
                 {inRoom ? 'You are in class' : isHost ? 'Start class here' : 'Enter the classroom'}
               </Button>
             ) : (
-            <Button size="lg" className="bg-surface text-board-900 hover:bg-growth-50" leftIcon={<Video className="h-5 w-5" />} onClick={() => join(s.id)}>
+            <Button size="lg" className="bg-surface text-board-900 hover:bg-growth-50" leftIcon={<Video className="h-5 w-5" />} onClick={() => join(s.id, { mutedJitsi: isGroup })}>
               {isHost ? 'Open meeting' : phase === 'live' ? 'Join class now' : 'Open meeting link'}
             </Button>
             )

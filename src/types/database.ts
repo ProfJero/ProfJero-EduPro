@@ -2420,6 +2420,9 @@ isOneToOne: false
 "duplicate_lesson":
 { Args: { "p_lesson": string }; Returns: string
                            },
+"end_group_call":
+{ Args: { "p_group": string }; Returns: Json
+                           },
 "enrol_by_email":
 { Args: { "p_course": string,"p_emails": (string)[] }; Returns: Json
                            },
@@ -2456,6 +2459,9 @@ isOneToOne: false
                            },
 "grant_subscription":
 { Args: { "p_ends_at": string,"p_notes"?: string,"p_plan_code": string,"p_school": string,"p_source"?: string,"p_user": string }; Returns: string
+                           },
+"group_call":
+{ Args: { "p_group": string }; Returns: Json
                            },
 "import_questions":
 { Args: { "p_bank": string,"p_rows": Json }; Returns: number
@@ -2538,6 +2544,9 @@ isOneToOne: false
 { Args: { "p_limit"?: number,"p_offset"?: number,"p_search"?: string }; Returns: {
               "avatar_url": string,"avg_progress": number,"contexts": (string)[],"last_activity_at": string,"name": string,"total_count": number,"user_id": string
             }[]
+                           },
+"new_group_call_link":
+{ Args: { "p_group": string }; Returns: Json
                            },
 "owner_daily_stats":
 { Args: { "p_days"?: number }; Returns: {
@@ -2668,6 +2677,9 @@ isOneToOne: false
                            },
 "start_attempt":
 { Args: { "p_assessment": string }; Returns: string
+                           },
+"start_group_call":
+{ Args: { "p_group": string }; Returns: Json
                            },
 "submit_attempt":
 { Args: { "p_attempt": string }; Returns: Json

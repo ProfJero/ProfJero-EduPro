@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CalendarPlus, Video, X } from 'lucide-react';
-import { Badge, Button, Card, CardBody, CardHeader, Checkbox, Dialog, Field, Input, Select, Textarea, useToast } from '@/components/ui';
+import { Badge, Button, Card, CardBody, CardHeader, Dialog, Field, Input, Select, Textarea, useToast } from '@/components/ui';
 import { supabase, unwrap } from '@/lib/supabase';
 import { fmtDateTime, fromNow } from '@/lib/dates';
 import { errorMessage } from '@/lib/utils';
@@ -56,14 +56,14 @@ function ScheduleGroupLive({ open, onOpenChange, groupId, groupName, onDone }: {
   const soon = new Date(Date.now() + 60 * 60_000);
   soon.setMinutes(0, 0, 0);
   const local = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
-  const [f, setF] = useState({ title: `${groupName} revision`, when: local(soon), duration: 45, provider: 'jitsi' as ProviderId, link: '', agenda: '', embed: true });
+  const [f, setF] = useState({ title: `${groupName} revision`, when: local(soon), duration: 45, provider: 'jitsi' as ProviderId, link: '', agenda: '' });
   const linkError = f.provider === 'jitsi' ? null : f.link ? validateMeetingLink(f.provider, f.link) : 'Paste the meeting link';
   const save = useMutation({
     mutationFn: async () => {
       const join_url = f.provider === 'jitsi' ? PROVIDERS.jitsi.generateLink!(f.title) : f.link.trim();
       return unwrap(await supabase.from('live_sessions').insert({
         title: f.title.trim(), agenda: f.agenda.trim() || null, group_id: groupId, host_id: user!.id, provider: f.provider === 'jitsi' ? 'jitsi' : f.provider === 'google_meet' ? 'google_meet' : f.provider === 'zoom' ? 'zoom' : 'manual',
-        join_url, starts_at: new Date(f.when).toISOString(), duration_minutes: f.duration, embed_in_app: f.provider === 'jitsi' && f.embed,
+        join_url, starts_at: new Date(f.when).toISOString(), duration_minutes: f.duration, embed_in_app: false, // meet.jit.si ends calls held inside other sites after a few minutes
       }).select('id').single());
     },
     onSuccess: () => { onOpenChange(false); onDone(); toast.success('Group live class scheduled', 'Your group members have been notified.'); },
@@ -82,7 +82,7 @@ function ScheduleGroupLive({ open, onOpenChange, groupId, groupName, onDone }: {
           <option value="jitsi">Jitsi Meet — free, link created for you</option><option value="google_meet">Google Meet link</option><option value="zoom">Zoom link</option><option value="manual">Another meeting link</option>
         </Select></Field>
         {f.provider === 'jitsi'
-          ? <Checkbox label="Hold the call inside ProfJero Edu" description="Members join from the session page without leaving the app." checked={f.embed} onChange={(e) => setF({ ...f, embed: e.target.checked })} />
+          ? <p className="text-xs text-ink-500">The call opens in a new tab (or the Jitsi Meet app) with microphone and camera off. The first person in the call must sign in to Jitsi to open it.</p>
           : <Field label="Meeting link" required error={f.link ? linkError ?? undefined : undefined}><Input value={f.link} onChange={(e) => setF({ ...f, link: e.target.value })} placeholder={PROVIDERS[f.provider].placeholder} /></Field>}
         <Field label="What will you cover? (optional)"><Textarea rows={2} value={f.agenda} onChange={(e) => setF({ ...f, agenda: e.target.value })} maxLength={2000} /></Field>
       </div>
