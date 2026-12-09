@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Mail } from 'lucide-react';
 import { Alert, Badge, Button, Card, CardBody, CardHeader } from '@/components/ui';
 import { errorMessage } from '@/lib/utils';
-import { liveApi } from '@/features/live/liveApi';
+import { supabase } from '@/lib/supabase';
 import { call } from './api';
 
 type Overview = { ready: boolean; cap: number; sent_today: number; queued: number; failed_today: number; last_error: string | null; opted_in: number; pending: number; configured: boolean };
@@ -34,7 +34,14 @@ export function EmailAdmin() {
         {o?.last_error && <p className="text-xs text-ink-500">Last error: {o.last_error}</p>}
         <Button variant="outline" size="sm" loading={busy} data-testid="email-check" onClick={async () => {
           setBusy(true); setErr(null);
-          try { setCheck(await liveApi<Check>('/api/email/check')); } catch (e) { setErr(errorMessage(e)); } finally { setBusy(false); }
+          try {
+            // Same origin: the site's own worker is the one the database hands emails to.
+            const { data } = await supabase.auth.getSession();
+            const res = await fetch('/api/email/check', { headers: { authorization: `Bearer ${data.session?.access_token ?? ''}` } });
+            const j = (await res.json().catch(() => ({}))) as Check & { error?: string };
+            if (!res.ok) throw new Error(j.error ?? `Request failed (${res.status})`);
+            setCheck(j);
+          } catch (e) { setErr(errorMessage(e)); } finally { setBusy(false); }
         }}>Check Gmail connection (sends nothing)</Button>
         {err && <Alert tone="error">{err}</Alert>}
         {check && (

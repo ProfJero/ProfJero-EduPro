@@ -180,8 +180,10 @@ test('daily emails: class switch, cap and fair rotation; teacher-only switch', a
   assert.match(msg.text, /does not count in your grades/);
   assert.match(msg.unsubscribe_url, /\/email\/unsubscribe\?t=[0-9a-f]{64}$/);
   // everyone in the class got the in-app notification
-  const notes = (await db.query(`select count(distinct user_id)::int n from public.notifications where type = 'daily_challenge'`)).rows[0].n;
-  assert.equal(notes, 2);
+  const notes = (await db.query(`select count(distinct user_id)::int n from public.notifications where type = 'daily_challenge' and data ->> 'challenge_id' = $1`, [chId])).rows[0].n;
+  const students = (await db.query(`select count(*)::int n from public.class_enrolments where class_id = $1 and status = 'active'`, [CLASS])).rows[0].n;
+  assert.equal(notes, students, 'every active student in the class');
+  assert.ok(notes >= 2);
   denied(await student.rpc('email_overview'), 'admin only');
   const ov = ok(await admin.rpc('email_overview'));
   assert.equal(ov.opted_in, 2);
