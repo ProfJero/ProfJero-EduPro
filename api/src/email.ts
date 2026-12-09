@@ -83,7 +83,6 @@ async function login(s: Smtp, user: string, pass: string) {
 export async function sendBatch(env: Env, messages: OutMessage[]): Promise<Result[]> {
   const user = env.GMAIL_USER; const pass = env.GMAIL_APP_PASSWORD;
   if (!user || !pass) return messages.map((m) => ({ id: m.id, ok: false, error: 'Email is not configured (GMAIL_USER / GMAIL_APP_PASSWORD)' }));
-  const appUrl = (env.APP_URL ?? 'https://profjero-edupro.pages.dev').replace(/\/$/, '');
   const out: Result[] = [];
   let s: Smtp | null = null;
   try {
@@ -95,7 +94,7 @@ export async function sendBatch(env: Env, messages: OutMessage[]): Promise<Resul
         await s.cmd(`MAIL FROM:<${user}>`, 250);
         await s.cmd(`RCPT TO:<${m.to}>`, 250);
         await s.cmd('DATA', 354);
-        const data = buildMessage(user, m, appUrl).replace(/\r\n\./g, '\r\n..'); // dot-stuffing
+        const data = buildMessage(user, m).replace(/\r\n\./g, '\r\n..'); // dot-stuffing
         await s.raw(`${data}\r\n.\r\n`);
         await s.expect(250);
         out.push({ id: m.id, ok: true });

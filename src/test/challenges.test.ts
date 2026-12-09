@@ -11,7 +11,7 @@ describe('2.1 challenge board wording', () => {
 describe('2.1 challenge email message', () => {
   const app = 'https://profjero-edupro.pages.dev';
   const m = { id: 7, to: 'learner@example.com', subject: 'Today’s challenge is open', text: 'Hi Ama,\n.\nPractice only', html: '<p>Hi</p>', unsubscribe_url: `${app}/email/unsubscribe?t=${'a'.repeat(64)}` };
-  const raw = buildMessage('notify@gmail.com', m, app, new Date('2026-12-10T06:00:00Z'));
+  const raw = buildMessage('notify@gmail.com', m, new Date('2026-12-10T06:00:00Z'));
   it('has one-click unsubscribe headers pointing at the API', () => {
     expect(raw).toContain(`List-Unsubscribe: <${app}/api/email/unsubscribe?t=${'a'.repeat(64)}>`);
     expect(raw).toContain('List-Unsubscribe-Post: List-Unsubscribe=One-Click');
@@ -23,7 +23,7 @@ describe('2.1 challenge email message', () => {
     expect(raw).toContain('From: ProfJero Edu <notify@gmail.com>');
   });
   it('cannot be used to inject headers through the subject', () => {
-    const evil = buildMessage('notify@gmail.com', { ...m, subject: 'Hi\r\nBcc: everyone@example.com' }, app);
+    const evil = buildMessage('notify@gmail.com', { ...m, subject: 'Hi\r\nBcc: everyone@example.com' });
     expect(evil).not.toMatch(/^Bcc:/m);
   });
 });

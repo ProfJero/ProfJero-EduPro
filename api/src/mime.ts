@@ -8,7 +8,7 @@ const cleanHeader = (s: string) => s.replace(/[\r\n]+/g, ' ').trim();
 export const ADDRESS = /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/;
 
 /** Builds an RFC 5322 message: text + HTML, both base64, with one-click unsubscribe headers. */
-export function buildMessage(from: string, m: OutMessage, appUrl: string, now = new Date()) {
+export function buildMessage(from: string, m: OutMessage, now = new Date()) {
   const boundary = `pje-${crypto.randomUUID()}`;
   const domain = from.split('@')[1] ?? 'gmail.com';
   const headers = [
