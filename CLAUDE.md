@@ -12,6 +12,7 @@ The full plan is in `docs/BUILD_PLAN.md`; how the code is organised is in `docs/
 6. Row Level Security on every new table, with a test for learner, teacher and admin access (`tests/db/`). Learners are minors: no learner can read another learner's private data.
 7. Test on Android Chrome, an iPhone on iOS 15 or 16 if available, and a slow connection (Chrome DevTools "Slow 4G").
 8. Small pull requests, one feature each, with a plain-English summary for the teacher.
+9. After any change to staging or production data, run a query that confirms it took effect and show the result to the owner before calling it done.
 
 Never commit secrets. Never put service-role keys, API secrets or OAuth secrets in `VITE_` variables or front-end code. Ask before anything that costs money or deletes data.
 
