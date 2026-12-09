@@ -694,7 +694,7 @@ export function AttemptReview({ payload, back, grader }: { payload: AttemptPaylo
             {q.answer_key && <CorrectAnswer q={q} />}
             {q.feedback && <Alert tone="info" title="Teacher feedback">{q.feedback}</Alert>}
             {q.explanation && <p className="rounded-xl bg-ink-50 p-3 text-sm text-ink-700"><strong>Explanation: </strong>{q.explanation}</p>}
-            {payload.is_manager && q.needs_manual && <GradeQuestion attemptId={attempt.id} q={q} />}
+            {payload.is_manager && q.needs_manual && <GradeQuestion attemptId={attempt.id} assessmentId={payload.assessment.id} q={q} />}
           </CardBody>
         </Card>
         </div>
@@ -703,6 +703,14 @@ export function AttemptReview({ payload, back, grader }: { payload: AttemptPaylo
   );
 }
 
+/** After a mark is saved: refresh this attempt and, straight away, every list and count that shows
+ *  "needs marking" for this quiz, so the student leaves "Needs marking" before the teacher goes back. */
+export function markingChanged(qc: ReturnType<typeof useQueryClient>, attemptId: string, assessmentId: string) {
+  void qc.invalidateQueries({ queryKey: ['attempt', attemptId] });
+  void qc.invalidateQueries({ queryKey: ['assessment-results', assessmentId], refetchType: 'all' });
+  void qc.invalidateQueries({ queryKey: ['pending-manual'], refetchType: 'all' });
+  void qc.invalidateQueries({ queryKey: ['teacher-assessments'] });
+}
 const toMark = (q: AttemptQuestion) => Boolean(q.needs_manual) && q.awarded_marks == null;
 
 export function CorrectAnswer({ q }: { q: AttemptQuestion }) {
@@ -716,7 +724,7 @@ export function CorrectAnswer({ q }: { q: AttemptQuestion }) {
   return <p className="rounded-xl bg-growth-50 p-3 text-sm text-growth-700"><strong>Correct answer: </strong>{text}</p>;
 }
 
-function GradeQuestion({ attemptId, q }: { attemptId: string; q: AttemptQuestion }) {
+function GradeQuestion({ attemptId, assessmentId, q }: { attemptId: string; assessmentId: string; q: AttemptQuestion }) {
   const qc = useQueryClient();
   const toast = useToast();
   const [marks, setMarks] = useState(q.awarded_marks != null ? String(q.awarded_marks) : '');
@@ -733,7 +741,7 @@ function GradeQuestion({ attemptId, q }: { attemptId: string; q: AttemptQuestion
         setBusy(true);
         const { error } = await supabase.rpc('grade_answer', { p_attempt: attemptId, p_question: q.id, p_marks: Number(marks), p_feedback: fb || null as never });
         setBusy(false);
-        if (error) toast.error('Could not save mark', error.message); else { toast.success('Mark saved'); void qc.invalidateQueries({ queryKey: ['attempt', attemptId] }); }
+        if (error) toast.error('Could not save mark', error.message); else { toast.success('Mark saved'); markingChanged(qc, attemptId, assessmentId); }
       }}>Save mark</Button>
     </div>
   );

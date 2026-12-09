@@ -611,6 +611,24 @@ test('Marking: Results filtered to "Needs marking", answers to mark shown first,
   await expect(t).toHaveURL(new RegExp(`/teach/attempts/${A_KOFI}`));
   await expect(t.getByTestId('to-mark-heading')).toHaveText('To mark (2)');
   expect(await t.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
+  // Back to Results inside the app (no reload): Efua shows as marked at once and is no longer at the top.
+  await t.getByRole('link', { name: 'Results' }).first().click();
+  await expect(t).toHaveURL(new RegExp(`/teach/assessments/${QUIZ}\\?tab=results`));
+  await expect(t.getByText('1 need marking')).toBeVisible();
+  const markNow = t.getByRole('link', { name: 'Mark' }).locator('visible=true');
+  await expect(markNow).toHaveCount(1);
+  const firstRow = t.locator('tbody tr, ul.divide-y > li').locator('visible=true').first();
+  await expect(firstRow).not.toContainText(efua);
+  await t.getByRole('combobox', { name: 'Show' }).selectOption('marking');
+  await expect(markNow).toHaveCount(1);
+  await expect(t.getByText(efua)).toHaveCount(0);
+  // Efua's own row now offers Review, not Mark (other tests may add students, so find her by name).
+  await t.getByRole('combobox', { name: 'Show' }).selectOption('');
+  await t.getByRole('textbox', { name: 'Find a student' }).fill(efua);
+  const efuaRow = t.locator('tbody tr, ul.divide-y > li').locator('visible=true').filter({ hasText: efua });
+  await expect(efuaRow).toHaveCount(1);
+  await expect(efuaRow.getByRole('link', { name: 'Review' })).toBeVisible();
+  await expect(efuaRow.getByRole('link', { name: 'Mark' })).toHaveCount(0);
   await ctx.close();
   await db.end();
 });

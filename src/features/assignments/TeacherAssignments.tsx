@@ -100,7 +100,7 @@ export function AssignmentManagePage() {
   if (aQ.isLoading) return <LoadingBlock />;
   const a = aQ.data;
   if (!a) return <EmptyState title="Assignment not found" />;
-  const refresh = () => { void qc.invalidateQueries({ queryKey: ['assignment-edit', assignmentId] }); void qc.invalidateQueries({ queryKey: ['assignment-subs', assignmentId] }); void qc.invalidateQueries({ queryKey: ['teacher-assignments'] }); };
+  const refresh = () => { void qc.invalidateQueries({ queryKey: ['assignment-edit', assignmentId] }); void qc.invalidateQueries({ queryKey: ['assignment-subs', assignmentId], refetchType: 'all' }); void qc.invalidateQueries({ queryKey: ['submitted-counts'], refetchType: 'all' }); void qc.invalidateQueries({ queryKey: ['teacher-assignments'] }); };
   const exportCsv = async () => {
     const all = unwrap(await supabase.rpc('assignment_submissions_overview', { p_assignment: a.id })) as Sub[];
     downloadCsv(`${a.title}-submissions.csv`, all.map((r) => ({ learner: r.learner_name, status: r.status, submitted_at: r.submitted_at ?? '', late: r.is_late, score: r.score ?? '', max: a.max_marks })));
