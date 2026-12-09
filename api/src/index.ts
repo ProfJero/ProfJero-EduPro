@@ -10,6 +10,8 @@ import { codeReady, runCode } from './code';
 import { labRunner } from './labRunner';
 import { connections, createMeeting, disconnect, googleReady, jaasReady, jitsiToken, oauthExchange, oauthStart, zoomReady } from './live';
 import { dispatch, pushReady } from './push';
+import { checkRoute, sendRoute, unsubscribeRoute } from './email';
+import { rpc } from './util';
 import { HttpError, getUser, json } from './util';
 
 function allowedOrigin(req: Request, env: Env) {
@@ -47,6 +49,8 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
   if (p === '/' || p === '/api/health' || p === '/api/features') return health(env);
   if (p === '/lab-runner') return labRunner(env);
   if (p === '/api/push/dispatch' && req.method === 'POST') return dispatch(req, env);
+  if (p === '/api/email/send' && req.method === 'POST') return sendRoute(req, env);
+  if (p === '/api/email/unsubscribe' && req.method === 'POST') return unsubscribeRoute(req, env);
 
   const user = await getUser(req, env);
   if (!user) return json({ error: 'Please sign in again.' }, 401);
@@ -59,6 +63,10 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
   }
   if (p === '/api/ai/studio' && req.method === 'POST') return studio(req, env, user);
   if (p === '/api/code/run' && req.method === 'POST') return runCode(req, env, user);
+  if (p === '/api/email/check' && req.method === 'GET') {
+    const a = await rpc<boolean>(env, user.token, 'email_check_allowed', {});
+    return checkRoute(env, a.ok && a.data === true);
+  }
   if (p === '/api/live/connections' && req.method === 'GET') return connections(env, user);
   if (p === '/api/live/jitsi-token' && req.method === 'GET') return jitsiToken(url, env, user);
   const m = /^\/api\/live\/(zoom|google)\/(oauth\/start|oauth\/exchange|meetings|disconnect)$/.exec(p);
@@ -75,7 +83,7 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
 /** Handles API routes; returns null for paths this API does not own. */
 export async function handleApi(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknown>): void }): Promise<Response | null> {
   const p = new URL(req.url).pathname;
-  if (!(p.startsWith('/api/ai/') || p.startsWith('/api/live/') || p.startsWith('/api/push/') || p.startsWith('/api/code/') || p === '/lab-runner' || p === '/api/features')) return null;
+  if (!(p.startsWith('/api/ai/') || p.startsWith('/api/live/') || p.startsWith('/api/push/') || p.startsWith('/api/code/') || p.startsWith('/api/email/') || p === '/lab-runner' || p === '/api/features')) return null;
   return serve(req, env, ctx as ExecutionContext);
 }
 

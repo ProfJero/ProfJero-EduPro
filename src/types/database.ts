@@ -599,6 +599,26 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"class_challenge_settings": {
+                  Row: {
+                    "class_id": string,"emails_off": boolean,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "class_id": string,"emails_off"?: boolean,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "class_id"?: string,"emails_off"?: boolean,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "class_challenge_settings_class_id_fkey"
+      columns: ["class_id"]
+isOneToOne: true
+      referencedRelation: "school_classes"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"class_courses": {
                   Row: {
                     "assigned_by": string | null,"class_id": string,"course_id": string,"created_at": string
@@ -1041,6 +1061,52 @@ isOneToOne: false
                   Relationships: [
                     
                   ]
+                },"daily_challenge_attempts": {
+                  Row: {
+                    "answers": NonNullable<Json>,"challenge_id": string,"correct": number,"points": number,"started_at": string,"submitted_at": string | null,"total": number,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "answers"?: NonNullable<Json>,"challenge_id": string,"correct"?: number,"points"?: number,"started_at"?: string,"submitted_at"?: string | null,"total"?: number,"user_id": string
+                  }
+                  Update: {
+                    "answers"?: NonNullable<Json>,"challenge_id"?: string,"correct"?: number,"points"?: number,"started_at"?: string,"submitted_at"?: string | null,"total"?: number,"user_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "daily_challenge_attempts_challenge_id_fkey"
+      columns: ["challenge_id"]
+isOneToOne: false
+      referencedRelation: "daily_challenges"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"daily_challenges": {
+                  Row: {
+                    "bank_id": string | null,"class_id": string,"closes_at": string,"created_at": string,"created_by": string | null,"day": string,"id": string,"notified_at": string | null,"opens_at": string,"question_ids": (string)[],"title": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "bank_id"?: string | null,"class_id": string,"closes_at": string,"created_at"?: string,"created_by"?: string | null,"day": string,"id"?: string,"notified_at"?: string | null,"opens_at": string,"question_ids": (string)[],"title": string
+                  }
+                  Update: {
+                    "bank_id"?: string | null,"class_id"?: string,"closes_at"?: string,"created_at"?: string,"created_by"?: string | null,"day"?: string,"id"?: string,"notified_at"?: string | null,"opens_at"?: string,"question_ids"?: (string)[],"title"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "daily_challenges_bank_id_fkey"
+      columns: ["bank_id"]
+isOneToOne: false
+      referencedRelation: "question_banks"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "daily_challenges_class_id_fkey"
+      columns: ["class_id"]
+isOneToOne: false
+      referencedRelation: "school_classes"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"discussion_spaces": {
                   Row: {
                     "body": string | null,"class_id": string | null,"created_at": string,"created_by": string,"group_id": string | null,"id": string,"is_locked": boolean,"is_pinned": boolean,"last_activity_at": string,"message_count": number,"subject": string | null,"title": string,"visibility": string
@@ -1202,6 +1268,20 @@ isOneToOne: false
       referencedRelation: "lab_activities"
       referencedColumns: ["id"]
     }
+                  ]
+                },"learner_prefs": {
+                  Row: {
+                    "challenge_email": string,"email_confirmed_at": string | null,"email_requested_at": string | null,"hide_name": boolean,"last_emailed_at": string | null,"updated_at": string,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "challenge_email"?: string,"email_confirmed_at"?: string | null,"email_requested_at"?: string | null,"hide_name"?: boolean,"last_emailed_at"?: string | null,"updated_at"?: string,"user_id": string
+                  }
+                  Update: {
+                    "challenge_email"?: string,"email_confirmed_at"?: string | null,"email_requested_at"?: string | null,"hide_name"?: boolean,"last_emailed_at"?: string | null,"updated_at"?: string,"user_id"?: string
+                  }
+                  Relationships: [
+                    
                   ]
                 },"learning_activity": {
                   Row: {
@@ -2341,8 +2421,14 @@ isOneToOne: false
 "cast_vote":
 { Args: { "p_option_ids": (string)[],"p_poll": string }; Returns: undefined
                            },
+"challenge_leaderboard":
+{ Args: { "p_class": string,"p_week"?: string }; Returns: Json
+                           },
 "claim_certificate":
 { Args: { "p_course": string }; Returns: string
+                           },
+"class_daily_challenges":
+{ Args: { "p_class": string,"p_from"?: string,"p_to"?: string }; Returns: Json
                            },
 "class_join_requests":
 { Args: { "p_class": string }; Returns: {
@@ -2406,8 +2492,14 @@ isOneToOne: false
               "code": string,"description": string,"framework": string,"grade_level": string,"id": string,"kind": string,"path": string,"rank": number,"title": string
             }[]
                            },
+"daily_challenge_result":
+{ Args: { "p_id": string }; Returns: Json
+                           },
 "delete_course":
 { Args: { "p_confirm_title": string,"p_course": string }; Returns: string
+                           },
+"delete_daily_challenge":
+{ Args: { "p_id": string }; Returns: undefined
                            },
 "deleted_courses":
 { Args: Record<PropertyKey, never>; Returns: {
@@ -2419,6 +2511,21 @@ isOneToOne: false
                            },
 "duplicate_lesson":
 { Args: { "p_lesson": string }; Returns: string
+                           },
+"email_check_allowed":
+{ Args: Record<PropertyKey, never>; Returns: boolean
+                           },
+"email_confirm":
+{ Args: { "p_token": string }; Returns: Json
+                           },
+"email_overview":
+{ Args: Record<PropertyKey, never>; Returns: Json
+                           },
+"email_report":
+{ Args: { "p_results": Json,"p_secret": string }; Returns: number
+                           },
+"email_unsubscribe":
+{ Args: { "p_token": string }; Returns: Json
                            },
 "end_group_call":
 { Args: { "p_group": string }; Returns: Json
@@ -2441,6 +2548,9 @@ isOneToOne: false
 { Args: { "p_form": string }; Returns: {
               "answers": Json,"created_at": string,"id": string,"respondent": string,"respondent_role": string
             }[]
+                           },
+"fill_daily_challenges":
+{ Args: { "p_bank": string,"p_class": string,"p_count"?: number,"p_days"?: number,"p_skip_weekends"?: boolean,"p_start": string,"p_title"?: string }; Returns: number
                            },
 "get_attempt":
 { Args: { "p_attempt": string }; Returns: Json
@@ -2501,6 +2611,9 @@ isOneToOne: false
               "context": string,"ends_at": string,"id": string,"kind": string,"link": string,"starts_at": string,"status": string,"title": string
             }[]
                            },
+"my_challenge_email":
+{ Args: Record<PropertyKey, never>; Returns: Json
+                           },
 "my_class_invitations":
 { Args: Record<PropertyKey, never>; Returns: {
               "class_id": string,"class_name": string,"created_at": string,"id": string,"teacher": string
@@ -2510,6 +2623,9 @@ isOneToOne: false
 { Args: { "p_class": string }; Returns: string
                            },
 "my_context":
+{ Args: Record<PropertyKey, never>; Returns: Json
+                           },
+"my_daily_challenges":
 { Args: Record<PropertyKey, never>; Returns: Json
                            },
 "my_grade_history":
@@ -2644,6 +2760,9 @@ isOneToOne: false
 "save_question":
 { Args: { "p": Json,"p_bank": string,"p_question": string }; Returns: string
                            },
+"schedule_daily_challenge":
+{ Args: { "p_bank"?: string,"p_class": string,"p_closes"?: string,"p_day": string,"p_opens"?: string,"p_question_ids": (string)[],"p_title": string }; Returns: string
+                           },
 "school_directory":
 { Args: { "p_search"?: string }; Returns: {
               "city": string,"country_code": string,"id": string,"institution_type": string,"logo_url": string,"motto": string,"name": string,"region": string,"slug": string
@@ -2663,8 +2782,17 @@ isOneToOne: false
 "session_role":
 { Args: { "p_session": string }; Returns: string
                            },
+"set_challenge_email":
+{ Args: { "p_on": boolean }; Returns: Json
+                           },
+"set_class_challenge_emails":
+{ Args: { "p_class": string,"p_on": boolean }; Returns: undefined
+                           },
 "set_class_section":
 { Args: { "p_class": string,"p_section": string,"p_user"?: string }; Returns: undefined
+                           },
+"set_hide_name":
+{ Args: { "p_hide": boolean }; Returns: undefined
                            },
 "set_school_status":
 { Args: { "p_notes"?: string,"p_school": string,"p_status": Database["public"]['Enums']["school_status"] }; Returns: undefined
@@ -2678,6 +2806,9 @@ isOneToOne: false
 "start_attempt":
 { Args: { "p_assessment": string }; Returns: string
                            },
+"start_daily_challenge":
+{ Args: { "p_id": string }; Returns: Json
+                           },
 "start_group_call":
 { Args: { "p_group": string }; Returns: Json
                            },
@@ -2686,6 +2817,9 @@ isOneToOne: false
                            },
 "submit_course_for_review":
 { Args: { "p_course": string }; Returns: undefined
+                           },
+"submit_daily_challenge":
+{ Args: { "p_answers": Json,"p_id": string }; Returns: Json
                            },
 "teacher_overview":
 { Args: Record<PropertyKey, never>; Returns: Json

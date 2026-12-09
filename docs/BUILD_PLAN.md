@@ -367,7 +367,7 @@ At 500 active learners, Phases 0 to 3 should use about 10% of the 500 MB databas
 | Client errors (0.5) | Database | under 1 MB | 5 per device per hour, 14-day deletion |
 | Video (1.3) | none | 0 | YouTube hosts the files |
 | Simulators (1.5) | none | 0 | Front end only |
-| Daily challenge emails (2.1) | Brevo free plan | up to 250 a day | Opt-in; weekly digest above 250 |
+| Daily challenge emails (2.1) | Dedicated Gmail account over SMTP (smtp.gmail.com:465) | up to 400 a day | Opt-in with a confirmation link; above the cap, those emailed least recently go first |
 | Offline mode (3.1) | Egress | +0.5 to 1 GB a month | Download once, cached on the phone, 50 MB cap |
 
 ## Weekly monitoring checklist
@@ -434,3 +434,10 @@ Start with prompt 0 once, then run one prompt per task (for example "Phase 1, ta
 - **meet.jit.si and embedding:** meet.jit.si's own config has `disableIframeAPI: true`, and its message reads "Embedding is only meant for demo purposes, so this call will disconnect in {{timeout}} minutes". So group live classes (Round 4) now always open in a new tab too, with microphone and camera off; the "Hold the call inside ProfJero Edu" option is removed for groups. Teacher live classes that use "Hold the class inside" on meet.jit.si have the same limit, but they are unchanged until the owner decides.
 - Migration 20261209000200. Tests: `tests/db/zz_phase1_group_calls.test.mjs` (5), `src/test/groupCall.test.ts` (2), and the browser test "1.4 Group calls".
 - **Teacher live classes (owner's decision, Release B):** every live class now opens in a new tab (or the provider's app), never inside the site, and Jitsi classes open with microphone and camera off. The "Hold the class inside ProfJero Edu" option is gone; sessions saved with it ticked also open in a new tab. The in-app Jitsi room component was removed.
+
+### 2.1 as built (staging) — `features.daily_challenges` and `features.challenge_email`, off by default
+- Migration `20261210000100_daily_challenges.sql`. Tables `daily_challenges`, `daily_challenge_attempts`, `learner_prefs`, `class_challenge_settings` (RLS: students see their class's challenges once open and only their own attempts and prefs; teachers and admins manage through RPCs). Private `email_outbox` (no address or text stored, deleted after 30 days) and hashed `email_tokens`.
+- Teacher › class › Challenges: fill up to 14 empty days from one bank (5–10 auto-marked questions each, 06:00–21:00, weekends optional), list with who took part, delete, class email switch, board.
+- Learner: Home card (one small request while the switch is on), `/learn/challenges/:id` (one hand-in, server marking, answers and explanations after), class tab "Challenge board" (top 10 + "You’re 23rd this week", "First I." names, Hide my name). Practice only: no assessment attempts, grades or score entries.
+- Emails: Settings › Notifications → confirmation email → `/email/confirm`. Every email has `/email/unsubscribe` (tap to confirm) and RFC 8058 one-click headers (`/api/email/unsubscribe`). Cap `limits.email.platform_day` (default 400) counted in the database; rotation by `last_emailed_at`. Needs `limits.email.enabled` (Usage limits › Challenge emails (Gmail)) as well as the switch.
+- Sending: `private.challenge_tick()` runs inside the existing 5-minute job (notifications at opening, queue, one batch of 25 to the worker `/api/email/send`). Worker `api/src/email.ts` speaks SMTP over `cloudflare:sockets` with TLS. Secrets `GMAIL_USER`, `GMAIL_APP_PASSWORD`; the database needs `private.app_config` `api_url` and `worker_secret` (same value as the worker's `WORKER_SECRET`). Admin check (sends nothing): Usage limits › Check Gmail connection.

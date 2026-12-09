@@ -4,6 +4,7 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { BellRing, Check, Crown, KeyRound, Monitor, Moon, Palette, ShieldCheck, Sun, WifiLow } from 'lucide-react';
+import { ChallengeSettings } from '@/features/challenges/EmailSettings';
 import { Alert, Avatar, Badge, Button, Card, CardBody, CardHeader, Checkbox, Field, Input, PageHeader, Select, Tabs, Textarea, useToast } from '@/components/ui';
 import { supabase } from '@/lib/supabase';
 import { errorMessage } from '@/lib/utils';
@@ -39,7 +40,7 @@ export function SettingsPage() {
       <PageHeader title="Profile & settings" />
       <Tabs value={params.get('tab') ?? 'profile'} onValueChange={(v) => setParams({ tab: v }, { replace: true })} tabs={[
         { value: 'appearance', label: 'Appearance & data', content: <AppearanceSection /> },
-        { value: 'notifications', label: 'Notifications', content: <NotificationsSection /> },
+        { value: 'notifications', label: 'Notifications', content: <div className="space-y-5"><NotificationsSection /><ChallengeSettings /></div> },
         ...(teacher ? [{ value: 'apps', label: 'Connected apps', content: <ProviderConnections /> }] : []),
         { value: 'profile', label: 'Profile', content: <ProfileForm /> },
         { value: 'account', label: 'Account & security', content: <AccountSection /> },

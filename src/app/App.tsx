@@ -132,6 +132,9 @@ const JoinClass = L(() => import('@/features/classroom/JoinClass'), 'JoinClassPa
 const CalendarPage = L(() => import('@/features/calendar/CalendarPage'), 'CalendarPage');
 const MyGrades = L(() => import('@/features/analytics/MyGrades'), 'MyGrades');
 const GradeHistory = L(() => import('@/features/analytics/GradeHistory'), 'GradeHistory');
+const ChallengePage = L(() => import('@/features/challenges/ChallengePage'), 'ChallengePage');
+const EmailConfirm = L(() => import('@/features/challenges/EmailLinks'), 'EmailConfirm');
+const EmailUnsubscribe = L(() => import('@/features/challenges/EmailLinks'), 'EmailUnsubscribe');
 const NotesPage = L(() => import('@/features/notes/NotesPage'), 'NotesPage');
 const NoteEditPage = L(() => import('@/features/notes/NotesPage'), 'NoteEditPage');
 const Gradebook = L(() => import('@/features/analytics/Gradebook'), 'GradebookPage');
@@ -189,6 +192,8 @@ export function App() {
                   <Route path="privacy" element={<Privacy />} />
                   <Route path="terms" element={<Terms />} />
                   <Route path="accessibility" element={<Accessibility />} />
+                  <Route path="email/confirm" element={<EmailConfirm />} />
+                  <Route path="email/unsubscribe" element={<EmailUnsubscribe />} />
                   <Route path="verify" element={<Verify />} />
                   <Route path="verify/:serial" element={<Verify />} />
                   <Route path="suspended" element={<Suspended />} />
@@ -260,6 +265,7 @@ export function App() {
                     <Route path="certificates" element={<Certificates />} />
                     <Route path="grades" element={<MyGrades />} />
                     <Route path="grades/history" element={<GradeHistory />} />
+                    <Route path="challenges/:challengeId" element={<ChallengePage />} />
                     <Route path="notes" element={<NotesPage />} />
                     <Route path="notes/:noteId" element={<NoteEditPage />} />
                   </Route>

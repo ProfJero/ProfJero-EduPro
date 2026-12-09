@@ -18,5 +18,7 @@ export interface Env {
   JAAS_PRIVATE_KEY?: string; // PKCS#8 PEM
   JUDGE0_URL?: string;
   JUDGE0_KEY?: string;
+  GMAIL_USER?: string; // dedicated sending address (secret)
+  GMAIL_APP_PASSWORD?: string; // Google app password (secret)
   JUDGE0_KEY_HEADER?: string; // default X-Auth-Token (use X-RapidAPI-Key for RapidAPI)
 }

@@ -560,7 +560,7 @@ export function isAnswered(q: AttemptQuestion, v: Record<string, unknown> | unde
   }
 }
 
-function QuestionInput({ q, value, onChange, readOnly }: { q: AttemptQuestion; value: Record<string, unknown>; onChange: (v: Record<string, unknown>) => void; readOnly?: boolean }) {
+export function QuestionInput({ q, value, onChange, readOnly }: { q: AttemptQuestion; value: Record<string, unknown>; onChange: (v: Record<string, unknown>) => void; readOnly?: boolean }) {
   const labelled = { 'aria-labelledby': `q-${q.id}` };
   switch (q.type) {
     case 'multiple_choice':
@@ -705,7 +705,7 @@ export function AttemptReview({ payload, back, grader }: { payload: AttemptPaylo
 
 const toMark = (q: AttemptQuestion) => Boolean(q.needs_manual) && q.awarded_marks == null;
 
-function CorrectAnswer({ q }: { q: AttemptQuestion }) {
+export function CorrectAnswer({ q }: { q: AttemptQuestion }) {
   const k = q.answer_key ?? {};
   let text = '';
   if (Array.isArray(k.correct)) text = q.options.filter((o) => (k.correct as string[]).includes(o.id)).map((o) => o.label).join(', ');

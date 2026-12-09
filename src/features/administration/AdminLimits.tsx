@@ -4,6 +4,7 @@ import { AlertTriangle, Coins, PauseCircle, PlayCircle, RotateCcw, ShieldCheck }
 import { Alert, Badge, Button, Card, CardBody, ConfirmDialog, Input, LoadingBlock, PageHeader, useToast } from '@/components/ui';
 import { supabase, unwrap } from '@/lib/supabase';
 import { cn, errorMessage } from '@/lib/utils';
+import { EmailAdmin } from '@/features/challenges/EmailAdmin';
 import { LIMIT_FEATURES, type LimitFeature } from './limitsRegistry';
 import { FEATURES, type FeatureName } from '@/lib/features';
 import { BUILT_IN, IntegrityFields, type IntegritySettings } from '@/features/assessments/integrity';
@@ -45,6 +46,7 @@ export function AdminLimits() {
       )}
       <NewFeatures />
       <IntegrityDefaults />
+      <EmailAdmin />
       <h2 className="pt-2 text-lg font-extrabold">Costly features</h2>
       <div className="grid gap-4 xl:grid-cols-2">
         {LIMIT_FEATURES.map((f) => <FeatureCard key={f.id} f={f} value={current(f)} usage={f.usageMetric === 'ai' ? (usage.data?.ai ? { today: usage.data.ai.today, week: usage.data.ai.week, users_today: usage.data.ai.users_today, at_limit: 0 } : undefined) : usage.data?.metrics[f.usageMetric ?? '']}

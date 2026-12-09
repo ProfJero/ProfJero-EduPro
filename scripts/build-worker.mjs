@@ -10,7 +10,7 @@ await build({
   platform: 'neutral',
   mainFields: ['module', 'main'],
   conditions: ['worker', 'browser', 'import'],
-  external: ['node:*'], // provided by the Workers runtime (nodejs_compat)
+  external: ['node:*', 'cloudflare:*'], // provided by the Workers runtime (nodejs_compat)
   minify: true,
   legalComments: 'none',
 });

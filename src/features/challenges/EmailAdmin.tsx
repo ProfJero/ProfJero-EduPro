@@ -1,0 +1,49 @@
+import { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { Mail } from 'lucide-react';
+import { Alert, Badge, Button, Card, CardBody, CardHeader } from '@/components/ui';
+import { errorMessage } from '@/lib/utils';
+import { liveApi } from '@/features/live/liveApi';
+import { call } from './api';
+
+type Overview = { ready: boolean; cap: number; sent_today: number; queued: number; failed_today: number; last_error: string | null; opted_in: number; pending: number; configured: boolean };
+type Check = { ok: boolean; steps: string[]; error?: string; ms: number; configured?: boolean };
+
+/** Platform console › Usage limits: challenge emails today, and a connection check (sends nothing). */
+export function EmailAdmin() {
+  const ov = useQuery({ queryKey: ['email-overview'], queryFn: () => call<Overview>('email_overview') });
+  const [check, setCheck] = useState<Check | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const o = ov.data;
+  return (
+    <Card data-testid="email-admin">
+      <CardHeader title={<span className="inline-flex items-center gap-2"><Mail className="h-5 w-5" />Challenge emails today</span>}
+        description="Sent from the Gmail account in GMAIL_USER. Both the Challenge emails switch above and Challenge emails (Gmail) below must be on." />
+      <CardBody className="space-y-3">
+        {o && (
+          <div className="flex flex-wrap gap-2 text-sm">
+            <Badge tone={o.ready ? 'green' : 'neutral'}>{o.ready ? 'Sending is on' : 'Sending is off'}</Badge>
+            <Badge tone="brand">{o.sent_today} of {o.cap} sent</Badge>
+            {o.queued > 0 && <Badge tone="amber">{o.queued} waiting</Badge>}
+            {o.failed_today > 0 && <Badge tone="red">{o.failed_today} failed</Badge>}
+            <Badge>{o.opted_in} learners opted in{o.pending ? ` · ${o.pending} awaiting confirmation` : ''}</Badge>
+            {!o.configured && <Badge tone="amber">The database has no worker address yet</Badge>}
+          </div>
+        )}
+        {o?.last_error && <p className="text-xs text-ink-500">Last error: {o.last_error}</p>}
+        <Button variant="outline" size="sm" loading={busy} data-testid="email-check" onClick={async () => {
+          setBusy(true); setErr(null);
+          try { setCheck(await liveApi<Check>('/api/email/check')); } catch (e) { setErr(errorMessage(e)); } finally { setBusy(false); }
+        }}>Check Gmail connection (sends nothing)</Button>
+        {err && <Alert tone="error">{err}</Alert>}
+        {check && (
+          <Alert tone={check.ok ? (check.configured ? 'success' : 'info') : 'error'} title={check.ok ? (check.configured ? 'Gmail accepted the sign-in' : 'Gmail is reachable') : 'The check failed'}>
+            <ul className="list-disc pl-5">{check.steps.map((s) => <li key={s}>{s}</li>)}</ul>
+            {check.error && <p className="mt-1">{check.error}</p>}
+          </Alert>
+        )}
+      </CardBody>
+    </Card>
+  );
+}

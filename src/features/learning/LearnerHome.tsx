@@ -11,6 +11,7 @@ import { useMyAssignments, isPending } from '@/features/assignments/queries';
 import { useMyAssessments, allowedAttempts, myWindow } from '@/features/assessments/queries';
 import { SessionCard } from '@/features/live/SessionCard';
 import { CourseCover } from '@/features/courses/CourseCover';
+import { TodayChallengeCard } from '@/features/challenges/TodayCard';
 
 function greeting() {
   const h = new Date().getHours();
@@ -105,6 +106,7 @@ export function LearnerHome() {
         </div>
 
         <div className="space-y-6">
+          <TodayChallengeCard />
           <Card>
             <CardHeader title="Coming up" description="Assignments and assessments" />
             <CardBody className="space-y-3">
