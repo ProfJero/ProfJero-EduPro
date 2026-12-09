@@ -54,6 +54,10 @@ export function NoteEditor({ note, courseId = null, lessonId = null, maxNote, on
   const again = useRef(false);
   const timer = useRef<number | undefined>(undefined);
   const gone = useRef(false);
+  // The parent's callback changes every render; keep it in a ref so `save` (and the leave-page flush) stays stable.
+  const onSavedRef = useRef(onSaved);
+  onSavedRef.current = onSaved;
+  const mounted = useRef(true);
 
   const save = useCallback(async (): Promise<void> => {
     window.clearTimeout(timer.current);
@@ -85,10 +89,11 @@ export function NoteEditor({ note, courseId = null, lessonId = null, maxNote, on
       void qc.invalidateQueries({ queryKey: ['lesson-notes'] });
       void qc.invalidateQueries({ queryKey: ['notes-usage'] });
       qc.setQueryData(['note', res.data.id], (old: Note | undefined) => old ? { ...old, title: t, body: snap.body, updated_at: new Date().toISOString() } : old);
-      if (created) onSaved?.(res.data.id);
+      // If the student already left this page, don't pull them back to the note.
+      if (created && mounted.current) onSavedRef.current?.(res.data.id);
     }
     if (again.current) { again.current = false; void save(); }
-  }, [courseId, lessonId, draftKey, qc, onSaved]);
+  }, [courseId, lessonId, draftKey, qc]);
 
   const change = (next: { title?: string; body?: string }) => {
     latest.current = { ...latest.current, ...next };
@@ -103,6 +108,7 @@ export function NoteEditor({ note, courseId = null, lessonId = null, maxNote, on
 
   // Save straight away when the student leaves the page, switches app, or comes back online.
   useEffect(() => {
+    mounted.current = true;
     const flush = () => { if (document.visibilityState === 'hidden') void save(); };
     const online = () => { if (dirty.current) void save(); };
     const leave = () => void save();
@@ -113,6 +119,7 @@ export function NoteEditor({ note, courseId = null, lessonId = null, maxNote, on
       document.removeEventListener('visibilitychange', flush);
       window.removeEventListener('pagehide', leave);
       window.removeEventListener('online', online);
+      mounted.current = false;
       void save();
     };
   }, [save]);

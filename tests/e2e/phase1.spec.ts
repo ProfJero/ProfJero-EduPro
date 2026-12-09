@@ -1053,6 +1053,8 @@ test('1.2 Summary notes: Key points with Listen, copy to notes, autosave, search
     await expect(s.getByTestId('notes-list')).toContainText('Loops');
     await expect(s.getByTestId('notes-list')).toContainText('Key points: Variables and types');
     await expect(s.getByTestId('notes-usage')).toContainText('of 100,000 characters used');
+    await s.waitForTimeout(1000);
+    await expect(s, 'the late save must not pull the student back to the note').toHaveURL(/\/learn\/notes$/);
 
     await s.getByLabel('Search notes by title').fill('loop');
     await expect(s.getByTestId('notes-list').getByRole('listitem')).toHaveCount(1);
