@@ -177,7 +177,18 @@ test('daily emails: class switch, cap and fair rotation; teacher-only switch', a
   assert.equal(n, 1, 'cap reached: nothing more queued, and never twice a day');
   // the message has an unsubscribe link and says practice only
   const msg = (await db.query(`select private.email_message(o) m from private.email_outbox o where kind = 'challenge'`)).rows[0].m;
-  assert.match(msg.text, /does not count in your grades/);
+  assert.match(msg.text, /do not count towards your grades/);
+  // deliverability: one greeting, one sentence, one button, no other links but unsubscribe, no images, plain subject
+  assert.match(msg.text, /^Hi \S+,\n\nYour (\S+ )?daily challenge is open until \d\d:\d\d today: \d+ short practice questions/);
+  assert.match(msg.subject, /^Today's (\S+ )?challenge is open$/);
+  assert.doesNotMatch(msg.subject, /[!]|[A-Z]{3,}|\p{Extended_Pictographic}/u);
+  const hrefs = [...msg.html.matchAll(/href="([^"]+)"/g)].map((m) => m[1]);
+  assert.equal(hrefs.length, 2, 'Open challenge + unsubscribe');
+  assert.match(hrefs[0], new RegExp(`/learn/challenges/${chId}$`));
+  assert.match(hrefs[1], /\/email\/unsubscribe\?t=/);
+  assert.match(msg.html, />Open challenge<\/a>/);
+  assert.doesNotMatch(msg.html, /<img/i);
+  assert.equal((msg.text.match(/https?:\/\//g) ?? []).length, 2, 'text part: the challenge link and unsubscribe only');
   assert.match(msg.unsubscribe_url, /\/email\/unsubscribe\?t=[0-9a-f]{64}$/);
   // everyone in the class got the in-app notification
   const notes = (await db.query(`select count(distinct user_id)::int n from public.notifications where type = 'daily_challenge' and data ->> 'challenge_id' = $1`, [chId])).rows[0].n;
@@ -187,4 +198,44 @@ test('daily emails: class switch, cap and fair rotation; teacher-only switch', a
   denied(await student.rpc('email_overview'), 'admin only');
   const ov = ok(await admin.rpc('email_overview'));
   assert.equal(ov.opted_in, 2);
+});
+
+test('warm-up: the daily cap starts at 50 and doubles each week to the limit; editable; first send date recorded', async () => {
+  const cap = async () => (await db.query(`select private.email_day_cap() c`)).rows[0].c;
+  const from = (await db.query(`select private.config('email_warmup_from') v`)).rows[0].v;
+  assert.ok(from, 'recorded when the worker reported the first email as sent');
+  const setFrom = (daysAgo) => db.query(`update private.app_config set value = (private.accra_today() - $1::int)::text where key = 'email_warmup_from'`, [daysAgo]);
+  await db.query(`update public.platform_settings set value = '{"enabled": true}' where key = 'limits.email'`);
+  try {
+    await setFrom(0); assert.equal(await cap(), 50);
+    await setFrom(6); assert.equal(await cap(), 50);
+    await setFrom(7); assert.equal(await cap(), 100);
+    await setFrom(14); assert.equal(await cap(), 200);
+    await setFrom(21); assert.equal(await cap(), 400);
+    await setFrom(300); assert.equal(await cap(), 400);
+    await db.query(`update public.platform_settings set value = '{"enabled": true, "start_day": 30, "step_days": 3, "platform_day": 100}' where key = 'limits.email'`);
+    await setFrom(4); assert.equal(await cap(), 60);
+    await db.query(`update public.platform_settings set value = '{"enabled": true, "start_day": 0}' where key = 'limits.email'`);
+    assert.equal(await cap(), 400, '0 = no warm-up');
+    await assert.rejects(db.query(`update public.platform_settings set value = '{"warmup": 5}' where key = 'limits.email'`), /Unknown setting/);
+    const ov = ok(await admin.rpc('email_overview'));
+    assert.equal(ov.full_cap, 400); assert.equal(ov.start_day, 0);
+    denied(await student.schema('private').from('app_config').select('*'), 'private');
+  } finally {
+    await db.query(`update private.app_config set value = $1 where key = 'email_warmup_from'`, [from]);
+    await db.query(`update public.platform_settings set value = '{}' where key = 'limits.email'`);
+  }
+});
+
+test('confirmation email: plain subject, one Confirm button, unsubscribe, no images', async () => {
+  const r = (await db.query(`insert into private.email_outbox (user_id, kind, token, status) values ($1, 'confirm', 'tok-tok-tok-tok-tok-tok-1', 'failed') returning *`, [STUDENT2])).rows[0];
+  const msg = (await db.query(`select private.email_message(o) m from private.email_outbox o where o.id = $1`, [r.id])).rows[0].m;
+  await db.query(`delete from private.email_outbox where id = $1`, [r.id]);
+  assert.equal(msg.subject, 'Please confirm your daily challenge emails');
+  const hrefs = [...msg.html.matchAll(/href="([^"]+)"/g)].map((m) => m[1]);
+  assert.equal(hrefs.length, 2);
+  assert.match(hrefs[0], /\/email\/confirm\?t=tok-tok-tok-tok-tok-tok-1$/);
+  assert.match(msg.html, />Confirm emails<\/a>/);
+  assert.match(msg.text, /^Hi \S+,\n\nYou asked ProfJero EduPro/);
+  assert.doesNotMatch(msg.html, /<img/i);
 });

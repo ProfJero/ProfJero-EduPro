@@ -46,3 +46,6 @@ export function ordinal(n: number) {
   const s = ['th', 'st', 'nd', 'rd']; const v = n % 100;
   return `${n}${s[(v - 20) % 10] ?? s[v] ?? s[0]}`;
 }
+
+/** The Gmail account challenge emails come from (GMAIL_USER in Cloudflare). Shown so learners can add it to their contacts. */
+export const SENDER_EMAIL = 'profjero.edupro.notify@gmail.com';

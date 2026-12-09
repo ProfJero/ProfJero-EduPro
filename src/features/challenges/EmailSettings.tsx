@@ -4,7 +4,7 @@ import { Mail } from 'lucide-react';
 import { Alert, Button, Card, CardBody, CardHeader, Checkbox, useToast } from '@/components/ui';
 import { useFeature } from '@/lib/features';
 import { errorMessage } from '@/lib/utils';
-import { call, useEmailPref, type EmailPref } from './api';
+import { call, useEmailPref, type EmailPref, SENDER_EMAIL } from './api';
 
 /** Settings › Notifications: opt in to challenge emails (confirmed by a link) and hide my name on boards. */
 export function ChallengeSettings() {
@@ -31,7 +31,7 @@ export function ChallengeSettings() {
           <div className="space-y-3 rounded-xl bg-ink-50 p-4">
             <p className="text-sm text-ink-700">
               {p.status === 'on' && <>Challenge emails are <strong className="text-growth-700">on</strong>. One email when a challenge opens, to {p.email}.</>}
-              {p.status === 'pending' && <>We sent a confirmation link to <strong>{p.email}</strong>. Open it to start the emails (check spam too).</>}
+              {p.status === 'pending' && <>We sent a confirmation link to <strong>{p.email}</strong>. Open it to start the emails. If it isn’t in your inbox, check Spam and tap ‘Not spam’, and add <strong className="break-all">{SENDER_EMAIL}</strong> to your contacts.</>}
               {p.status === 'off' && <>Get one email on days your class has a challenge. You can stop at any time from any email.</>}
             </p>
             <div className="flex flex-wrap gap-2">
