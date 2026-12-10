@@ -1,7 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2, Link2, Unplug } from 'lucide-react';
 import { Alert, Badge, Button, Card, CardBody, CardHeader, useToast } from '@/components/ui';
-import { env } from '@/lib/env';
 import { fromNow } from '@/lib/dates';
 import { errorMessage } from '@/lib/utils';
 import { liveApi, providerSlug, type Connections } from './liveApi';
@@ -14,7 +13,7 @@ const LIST = [
 export function ProviderConnections() {
   const qc = useQueryClient();
   const toast = useToast();
-  const q = useQuery({ queryKey: ['provider-connections'], enabled: Boolean(env.apiBase), retry: false, queryFn: () => liveApi<Connections>('/api/live/connections') });
+  const q = useQuery({ queryKey: ['provider-connections'], retry: false, queryFn: () => liveApi<Connections>('/api/live/connections') });
   const connect = useMutation({
     mutationFn: async (p: string) => (await liveApi<{ url: string }>(`/api/live/${providerSlug(p)}/oauth/start`)).url,
     onSuccess: (url) => { window.location.href = url; },
@@ -29,7 +28,6 @@ export function ProviderConnections() {
     <Card>
       <CardHeader title="Meeting apps" description="Connect your own Zoom or Google account to create live-class meetings automatically. Your tokens are stored encrypted on the server — never in your browser." />
       <CardBody className="space-y-4">
-        {!env.apiBase && <Alert tone="warning">The API service isn’t configured, so app connections are unavailable. You can still paste meeting links.</Alert>}
         {q.error && <Alert tone="error">{errorMessage(q.error)}</Alert>}
         {LIST.map((p) => {
           const conn = q.data?.connected.find((c) => c.provider === p.id);

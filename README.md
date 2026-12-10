@@ -20,7 +20,7 @@ ProfJero Edu is the free offering. **ProfJero EduPro** is the premium tier insid
 - **EduIntelligence** — AI Companion grounded in the approved GES/NaCCA curriculum, Teacher Resource Studio, Class Pulse.
 - **Challenge Arena** — optional learning games in levels with leaderboards and badges.
 
-Live site: https://profjero-edupro.pages.dev · API: https://profjero-edu-api.profjerodigitalstudio.workers.dev · Setup steps that need the owner: docs/DEPLOYMENT.md.
+Live site: https://profjero-edupro.pages.dev (the API is served by the same site under `/api/…`) · Setup steps that need the owner: docs/DEPLOYMENT.md.
 
 ## Quick start (local)
 

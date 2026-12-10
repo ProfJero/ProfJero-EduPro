@@ -8,7 +8,7 @@ const ITEMS: { key: string; name: string; what: string; secrets: string }[] = [
   { key: 'supabase', name: 'Supabase connection', what: 'Lets the API verify signed-in users and call secure database functions.', secrets: 'SUPABASE_URL, SUPABASE_ANON_KEY (vars)' },
   { key: 'worker_secret', name: 'Database ↔ API shared secret', what: 'Authenticates push dispatch and the provider token vault.', secrets: 'WORKER_SECRET (also stored in private.app_config)' },
   { key: 'cloudinary', name: 'Cloudinary uploads', what: 'Device uploads for images, video, audio and documents.', secrets: 'CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET (on the Pages project) + VITE_CLOUDINARY_CLOUD_NAME' },
-  { key: 'ai', name: 'AI Companion & Resource Studio', what: 'Claude-powered tutoring and teacher resource drafting.', secrets: 'ANTHROPIC_API_KEY' },
+  { key: 'ai', name: 'AI Companion & Resource Studio', what: 'AI tutoring and teacher resource drafting.', secrets: 'GEMINI_API_KEY' },
   { key: 'push', name: 'Push notifications', what: 'Notifications delivered while the app is closed.', secrets: 'VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT' },
   { key: 'zoom', name: 'Zoom meetings', what: 'Teachers connect Zoom and create meetings from ProfJero Edu.', secrets: 'ZOOM_CLIENT_ID, ZOOM_CLIENT_SECRET' },
   { key: 'google', name: 'Google Meet', what: 'Teachers connect Google Calendar to create Meet links.', secrets: 'GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET' },
@@ -18,18 +18,17 @@ const ITEMS: { key: string; name: string; what: string; secrets: string }[] = [
 
 export function AdminIntegrations() {
   const h = useQuery({
-    queryKey: ['api-health'], enabled: Boolean(env.apiBase), retry: false,
+    queryKey: ['api-health'], retry: false,
     queryFn: async () => { const r = await fetch(`${env.apiBase}/api/health`); if (!r.ok) throw new Error(`API returned ${r.status}`); return (await r.json()) as Health; },
   });
-  const site = useQuery({ queryKey: ['site-health'], retry: false, queryFn: async () => { const r = await fetch('/api/health'); return r.ok ? ((await r.json()) as { cloudinary?: boolean }) : {}; } });
-  const features: Record<string, boolean> = { ...(h.data?.features ?? {}), cloudinary: Boolean(site.data?.cloudinary) };
+  // One request: the site's worker reports every integration, Cloudinary included.
+  const features: Record<string, boolean> = h.data?.features ?? {};
   return (
     <div className="space-y-5">
-      <PageHeader title="Integrations" description="Status of the ProfJero Edu API worker and the services it connects to. Secrets are set on the Cloudflare Worker — never in the website code."
-        actions={<Button variant="secondary" leftIcon={<RefreshCw className="h-4 w-4" />} onClick={() => { void h.refetch(); void site.refetch(); }} loading={h.isFetching}>Check again</Button>} />
-      {!env.apiBase ? <Alert tone="warning">VITE_API_BASE is not set, so the site can’t reach the API worker.</Alert>
-        : h.error ? <Alert tone="error" title="API unreachable">{(h.error as Error).message} — {env.apiBase}</Alert>
-        : <Alert tone="info">API worker: <code className="font-mono">{env.apiBase}</code></Alert>}
+      <PageHeader title="Integrations" description="Status of the ProfJero Edu API worker and the services it connects to. Secrets are set on the Cloudflare Pages project — never in the website code."
+        actions={<Button variant="secondary" leftIcon={<RefreshCw className="h-4 w-4" />} onClick={() => void h.refetch()} loading={h.isFetching}>Check again</Button>} />
+      {h.error ? <Alert tone="error" title="API unreachable">{(h.error as Error).message}</Alert>
+        : <Alert tone="info">The API runs in this site’s own worker (<code className="font-mono">/api/…</code>).</Alert>}
       <div className="grid gap-4 md:grid-cols-2">
         {ITEMS.map((i) => { const on = Boolean(features[i.key]); return (
           <Card key={i.key}><CardBody className="flex gap-3">
@@ -39,7 +38,7 @@ export function AdminIntegrations() {
           </CardBody></Card>
         ); })}
       </div>
-      <p className="text-sm text-ink-500">To add a secret: Cloudflare dashboard → Workers &amp; Pages → profjero-edu-api → Settings → Variables and secrets (type “Secret”). See docs/INTEGRATIONS.md.</p>
+      <p className="text-sm text-ink-500">To add a secret: Cloudflare dashboard → Workers &amp; Pages → profjero-edupro → Settings → Variables and secrets (type “Secret”, for Production and, if needed, Preview). See docs/INTEGRATIONS.md.</p>
     </div>
   );
 }

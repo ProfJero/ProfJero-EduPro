@@ -171,7 +171,7 @@ export function CodeWorkspace({ initialLang = 'python', initialFiles, tests, tes
     const name = lang === 'web' ? `${title.replace(/\W+/g, '-') || 'project'}.html` : current.name;
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([payload], { type: 'text/plain' })); a.download = name; a.click(); URL.revokeObjectURL(a.href);
   };
-  const runnerUrl = env.apiBase ? `${env.apiBase}/lab-runner` : null;
+  const runnerUrl: string | null = `${env.apiBase}/lab-runner`;
   const iframeRef = useRef<HTMLIFrameElement>(null);
   useEffect(() => {
     if (runnerUrl && iframeRef.current?.contentWindow && previewDoc) iframeRef.current.contentWindow.postMessage({ __pjeRender: previewDoc }, '*');

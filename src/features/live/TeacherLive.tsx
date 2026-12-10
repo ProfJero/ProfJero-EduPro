@@ -5,7 +5,6 @@ import { CalendarPlus, ClipboardCheck, Pencil, Sparkles, XCircle } from 'lucide-
 import { Alert, Avatar, Button, Card, CardBody, CardHeader, Dialog, EmptyState, Field, Input, LoadingBlock, PageHeader, Pager, Select, Tabs, Textarea, useToast } from '@/components/ui';
 import { pageOf, usePagedQuery, useSearchParamState } from '@/lib/paging';
 import { supabase, unwrap } from '@/lib/supabase';
-import { env } from '@/lib/env';
 import { errorMessage } from '@/lib/utils';
 import { isoToLocalInput, localInputToIso, tzAbbrev } from '@/lib/dates';
 import { useAuth } from '@/features/authentication/AuthProvider';
@@ -109,7 +108,7 @@ function SessionDialog({ session, defaultClass, onClose }: { session: LiveSessio
         <Field label="Meeting provider"><Select value={f.provider} onChange={(e) => setF({ ...f, provider: e.target.value as ProviderId })}>{PROVIDER_CHOICES.map((id) => <option key={id} value={id}>{PROVIDERS[id].name}</option>)}</Select></Field>
         <Field label="Meeting link" hint={p.help}>
           <div className="flex gap-2"><Input value={f.join_url} onChange={(e) => setF({ ...f, join_url: e.target.value })} placeholder={p.placeholder} />{p.generateLink && <Button variant="outline" leftIcon={<Sparkles className="h-4 w-4" />} onClick={() => setF({ ...f, join_url: p.generateLink!(f.title) })}>Generate</Button>}
-            {(f.provider === 'zoom' || f.provider === 'google_meet') && env.apiBase && (
+            {(f.provider === 'zoom' || f.provider === 'google_meet') && (
               <Button variant="outline" loading={creating} leftIcon={<Sparkles className="h-4 w-4" />} onClick={async () => {
                 const starts = localInputToIso(f.starts_at);
                 if (!starts || f.title.trim().length < 2) return setErr('Add a title, date and time first');
