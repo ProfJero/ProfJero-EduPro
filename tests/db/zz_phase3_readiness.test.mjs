@@ -190,8 +190,9 @@ test('"Revise this" shows only due questions from that strand', async () => {
   assert.ok(!ok(await student.rpc('revision_today', { p_strand: STRAND })).questions.some((q) => q.id === Q(2)), 'a question in an open quiz is held back');
   assert.ok(!inStrand.questions.some((q) => q.id === Q(7)), 'Q7 is tagged in another strand');
   assert.equal(inStrand.strand.id, STRAND);
-  const all = ok(await student.rpc('revision_today'));
-  assert.ok(all.questions.some((q) => q.id === Q(7)));
+  // Q7 shows under its own strand (the unfiltered list is capped at the daily limit, so it may hold other questions).
+  const otherStrand = (await db.query(`select parent_id from public.curriculum_items where id = $1`, [OTHER])).rows[0].parent_id;
+  assert.ok(ok(await student.rpc('revision_today', { p_strand: otherStrand })).questions.some((q) => q.id === Q(7)));
   assert.ok(strandOf(await mine()).due >= 1);
 });
 
