@@ -1913,6 +1913,32 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"question_curriculum_links": {
+                  Row: {
+                    "created_at": string,"item_id": string,"question_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"item_id": string,"question_id": string
+                  }
+                  Update: {
+                    "created_at"?: string,"item_id"?: string,"question_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "question_curriculum_links_item_id_fkey"
+      columns: ["item_id"]
+isOneToOne: false
+      referencedRelation: "curriculum_items"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "question_curriculum_links_question_id_fkey"
+      columns: ["question_id"]
+isOneToOne: false
+      referencedRelation: "questions"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"question_options": {
                   Row: {
                     "id": string,"label": string,"position": number,"question_id": string
@@ -2559,6 +2585,9 @@ isOneToOne: false
 "class_rankings":
 { Args: { "p_class": string,"p_period"?: string }; Returns: Json
                            },
+"class_readiness":
+{ Args: { "p_class": string }; Returns: Json
+                           },
 "class_roster":
 { Args: { "p_class": string }; Returns: {
               "avatar_url": string,"display_name": string,"full_name": string,"group_id": string,"group_name": string,"group_role": string,"is_guest": boolean,"joined_at": string,"last_seen_at": string,"leader_title": string,"section_id": string,"section_name": string,"user_id": string
@@ -2597,6 +2626,11 @@ isOneToOne: false
                            },
 "create_poll":
 { Args: { "p_anonymous"?: boolean,"p_closes_at"?: string,"p_description"?: string,"p_multiple"?: boolean,"p_options": (string)[],"p_question": string,"p_room": string,"p_room_type": string,"p_show_results"?: string }; Returns: string
+                           },
+"curriculum_codes":
+{ Args: { "p_subject": string }; Returns: {
+              "strand": string,"strand_code": string,"strand_id": string,"sub_strand": string,"sub_strand_code": string,"sub_strand_id": string
+            }[]
                            },
 "curriculum_search":
 { Args: { "p_grade"?: string,"p_limit"?: number,"p_query": string,"p_subject"?: string }; Returns: {
@@ -2786,6 +2820,9 @@ isOneToOne: false
               "anonymous": boolean,"closes_at": string,"description": string,"id": string,"nudge": boolean,"questions": Json,"title": string
             }[]
                            },
+"my_readiness":
+{ Args: Record<PropertyKey, never>; Returns: Json
+                           },
 "my_reminder_prefs":
 { Args: Record<PropertyKey, never>; Returns: Json
                            },
@@ -2854,6 +2891,11 @@ isOneToOne: false
 "report_client_error":
 { Args: { "p_device"?: string,"p_message": string,"p_path"?: string,"p_release"?: string,"p_source"?: string,"p_stack"?: string,"p_user_agent"?: string }; Returns: undefined
                            },
+"resolve_curriculum_codes":
+{ Args: { "p_codes": (string)[] }; Returns: {
+              "code": string,"item_id": string,"matches": number,"title": string
+            }[]
+                           },
 "respond_class_invitation":
 { Args: { "p_accept": boolean,"p_invitation": string }; Returns: string
                            },
@@ -2882,7 +2924,7 @@ isOneToOne: false
 { Args: { "p_question": string,"p_response": Json }; Returns: Json
                            },
 "revision_today":
-{ Args: Record<PropertyKey, never>; Returns: Json
+{ Args: { "p_strand"?: string }; Returns: Json
                            },
 "revoke_subscription":
 { Args: { "p_reason"?: string,"p_subscription": string }; Returns: undefined
@@ -2974,6 +3016,9 @@ isOneToOne: false
 "submit_daily_challenge":
 { Args: { "p_answers": Json,"p_id": string,"p_offline"?: boolean }; Returns: Json
                            },
+"tag_curriculum":
+{ Args: { "p_ids": (string)[],"p_item": string,"p_kind": string }; Returns: Json
+                           },
 "teacher_overview":
 { Args: Record<PropertyKey, never>; Returns: Json
                            },
@@ -2982,6 +3027,9 @@ isOneToOne: false
                            },
 "undo_penalty":
 { Args: { "p_penalty": string,"p_reason": string }; Returns: undefined
+                           },
+"untag_curriculum":
+{ Args: { "p_id": string,"p_item": string,"p_kind": string }; Returns: undefined
                            },
 "usage_overview":
 { Args: Record<PropertyKey, never>; Returns: Json

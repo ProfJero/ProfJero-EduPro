@@ -9,6 +9,8 @@ export const MAX_FILE_BYTES = 1024 * 1024;
 export type ImportRow = {
   row: number; type: string; prompt: string; explanation?: string; category?: string; difficulty?: string; marks?: number; tags?: string[];
   options?: { label: string }[]; key: Record<string, unknown>; data?: Record<string, unknown>;
+  /** 3.4: sub-strand codes (up to 3), checked against the curriculum before importing. */
+  curriculum?: string[];
 };
 export type RowResult = { row: number; type: string; prompt: string; problems: string[]; payload?: ImportRow };
 export type ParsedFile = { rows: RowResult[]; fileProblems: string[]; delimiter: string; encoding: string };
@@ -47,6 +49,7 @@ function headerKey(h: string): string {
   if (['mark', 'marks', 'points', 'score'].includes(k)) return 'marks';
   if (['explanation', 'feedback', 'solution'].includes(k)) return 'explanation';
   if (['tag', 'tags'].includes(k)) return 'tags';
+  if (['curriculum', 'curriculum_code', 'curriculum_codes', 'sub_strand', 'substrand', 'sub_strand_code'].includes(k)) return 'curriculum';
   return k;
 }
 
@@ -100,12 +103,14 @@ export function convertRow(rec: Record<string, string>, row: number): RowResult 
   if (!['easy', 'medium', 'hard'].includes(difficulty)) problems.push('difficulty must be easy, medium or hard');
   const tags = splitList(get('tags').replace(/,/g, '|'));
   if (tags.length > 20) problems.push('at most 20 tags');
+  const curriculum = [...new Set(get('curriculum').split(/[|;]/).map((x) => x.trim().replace(/\s+/g, ' ')).filter(Boolean))];
+  if (curriculum.length > 3) problems.push('at most 3 curriculum codes (separate them with |)');
 
   const opts = OPTION_COLS.map((c) => get(c));
   const lastFilled = opts.reduce((m, v, i) => (v ? i : m), -1);
   const filled = opts.slice(0, lastFilled + 1);
   const correct = get('correct');
-  const payload: ImportRow = { row, type: type ?? '', prompt, explanation: get('explanation') || undefined, category: get('category') || undefined, difficulty, marks: Number.isFinite(marks) ? marks : 1, tags, key: {} };
+  const payload: ImportRow = { row, type: type ?? '', prompt, explanation: get('explanation') || undefined, category: get('category') || undefined, difficulty, marks: Number.isFinite(marks) ? marks : 1, tags, key: {}, ...(curriculum.length ? { curriculum } : {}) };
 
   if (type === 'multiple_choice' || type === 'multiple_select' || type === 'true_false') {
     let labels = filled;
@@ -182,20 +187,43 @@ export function parseQuestionCsv(bytes: ArrayBuffer | Uint8Array, maxRows: numbe
   return { rows, fileProblems, delimiter, encoding };
 }
 
-/** The template: one worked example per type. Saved with a BOM so Excel opens it as UTF-8. */
+/** The template: one worked example per type. Saved with a BOM so Excel opens it as UTF-8.
+ *  "curriculum" is optional: sub-strand codes from “Download curriculum codes”, separated by |. */
 export const TEMPLATE_ROWS: string[][] = [
-  ['type', 'question', 'option_a', 'option_b', 'option_c', 'option_d', 'option_e', 'option_f', 'correct', 'marks', 'explanation', 'difficulty', 'category', 'tags'],
-  ['Multiple choice', 'Which part of the computer carries out instructions?', 'Monitor', 'CPU', 'Keyboard', 'Printer', '', '', 'B', '1', 'The CPU fetches, decodes and executes instructions.', 'easy', 'Hardware', 'cpu|hardware'],
-  ['Multiple select', 'Which of these are input devices? Tick all that apply.', 'Mouse', 'Speaker', 'Scanner', 'Projector', '', '', 'A;C', '2', '', 'medium', 'Hardware', ''],
-  ['True/false', 'RAM keeps its contents when the power is switched off.', '', '', '', '', '', '', 'False', '1', 'RAM is volatile; storage such as an SSD keeps data.', 'easy', 'Memory', ''],
-  ['Fill in the blank', '1 byte is made up of ___ bits.', '', '', '', '', '', '', '8|eight', '1', '', 'easy', 'Data', ''],
-  ['Short answer', 'Name one example of system software.', '', '', '', '', '', '', 'Windows|Linux|macOS|Android', '2', 'Answers not listed go to your marking queue.', 'medium', 'Software', ''],
-  ['Essay', 'Explain, with an example, how a computer network helps a school.', '', '', '', '', '', '', '', '5', '', 'hard', 'Networks', ''],
-  ['Matching', 'Match each unit to its size.', 'Kilobyte = 1,024 bytes', 'Megabyte = 1,024 KB', 'Gigabyte = 1,024 MB', '', '', '', '', '3', '', 'medium', 'Data', ''],
-  ['Ordering', 'Put the stages of the machine cycle in order.', 'Fetch', 'Decode', 'Execute', 'Store', '', '', '', '2', '', 'medium', 'CPU', ''],
+  ['type', 'question', 'option_a', 'option_b', 'option_c', 'option_d', 'option_e', 'option_f', 'correct', 'marks', 'explanation', 'difficulty', 'category', 'tags', 'curriculum'],
+  ['Multiple choice', 'Which part of the computer carries out instructions?', 'Monitor', 'CPU', 'Keyboard', 'Printer', '', '', 'B', '1', 'The CPU fetches, decodes and executes instructions.', 'easy', 'Hardware', 'cpu|hardware', ''],
+  ['Multiple select', 'Which of these are input devices? Tick all that apply.', 'Mouse', 'Speaker', 'Scanner', 'Projector', '', '', 'A;C', '2', '', 'medium', 'Hardware', '', ''],
+  ['True/false', 'RAM keeps its contents when the power is switched off.', '', '', '', '', '', '', 'False', '1', 'RAM is volatile; storage such as an SSD keeps data.', 'easy', 'Memory', '', ''],
+  ['Fill in the blank', '1 byte is made up of ___ bits.', '', '', '', '', '', '', '8|eight', '1', '', 'easy', 'Data', '', ''],
+  ['Short answer', 'Name one example of system software.', '', '', '', '', '', '', 'Windows|Linux|macOS|Android', '2', 'Answers not listed go to your marking queue.', 'medium', 'Software', '', ''],
+  ['Essay', 'Explain, with an example, how a computer network helps a school.', '', '', '', '', '', '', '', '5', '', 'hard', 'Networks', '', ''],
+  ['Matching', 'Match each unit to its size.', 'Kilobyte = 1,024 bytes', 'Megabyte = 1,024 KB', 'Gigabyte = 1,024 MB', '', '', '', '', '3', '', 'medium', 'Data', '', ''],
+  ['Ordering', 'Put the stages of the machine cycle in order.', 'Fetch', 'Decode', 'Execute', 'Store', '', '', '', '2', '', 'medium', 'CPU', '', ''],
 ];
 
 export function templateCsv(): string {
   const esc = (s: string) => (/[",\n;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
   return '\uFEFF' + TEMPLATE_ROWS.map((r) => r.map(esc).join(',')).join('\r\n') + '\r\n';
+}
+
+/** 3.4: every curriculum code used in the file, for one check against the curriculum. */
+export function curriculumCodes(rows: RowResult[]): string[] {
+  return [...new Set(rows.flatMap((r) => r.payload?.curriculum ?? []))];
+}
+
+/** Adds a problem to each row whose code is unknown or used by more than one curriculum, or when tags are off. */
+export function checkCurriculum(rows: RowResult[], found: { code: string; matches: number }[] | null, tagsOn: boolean): RowResult[] {
+  const by = new Map((found ?? []).map((f) => [f.code.toLowerCase(), f.matches]));
+  return rows.map((r) => {
+    const codes = r.payload?.curriculum ?? [];
+    if (!codes.length) return r;
+    const problems: string[] = [];
+    if (!tagsOn) problems.push('curriculum tags are not switched on yet: leave the curriculum column empty');
+    else for (const c of codes) {
+      const n = by.get(c.toLowerCase()) ?? 0;
+      if (n === 0) problems.push(`curriculum code “${c}” was not found (download the codes for your subject)`);
+      else if (n > 1) problems.push(`curriculum code “${c}” is used in more than one curriculum`);
+    }
+    return problems.length ? { ...r, problems: [...r.problems, ...problems], payload: undefined } : r;
+  });
 }

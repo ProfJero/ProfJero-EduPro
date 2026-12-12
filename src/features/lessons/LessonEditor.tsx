@@ -10,6 +10,7 @@ import { fmtDateTime, fromNow } from '@/lib/dates';
 import { cn, errorMessage } from '@/lib/utils';
 import { MediaPicker } from '@/features/media/MediaPicker';
 import { LAB_TOOLS } from '@/features/lab/catalog';
+import { CurriculumTags } from '@/features/readiness/CurriculumTags';
 import { useFeature } from '@/lib/features';
 import { BlockRenderer } from './BlockRenderer';
 import { VideoEditor } from './VideoEditor';
@@ -25,6 +26,7 @@ export function LessonEditor() {
   const lessonQ = useQuery({ queryKey: ['lesson-edit', lessonId], queryFn: async () => unwrap(await supabase.from('lessons').select('*').eq('id', lessonId!).maybeSingle()) as LessonRow | null });
   const blocksQ = useQuery({ queryKey: ['lesson-edit-blocks', lessonId], queryFn: async () => unwrap(await supabase.from('lesson_blocks').select('id, type, content').eq('lesson_id', lessonId!).order('position')) as LessonBlock[] });
   const keyPointsOn = useFeature('summary_notes').visible;
+  const readinessOn = useFeature('readiness').on;
   const [title, setTitle] = useState('');
   const [summary, setSummary] = useState('');
   const [blocks, setBlocks] = useState<LessonBlock[]>([]);
@@ -134,6 +136,7 @@ export function LessonEditor() {
                 </div>
               ))}
               {keyPointsOn && <KeyPointsEditor lessonId={lesson.id} />}
+              {readinessOn && <Card><CardBody><CurriculumTags kind="lesson" id={lesson.id} /></CardBody></Card>}
             </>
           )}
         </div>

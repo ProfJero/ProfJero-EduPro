@@ -4,13 +4,17 @@ import { Alert, Badge, Button, Dialog, useToast } from '@/components/ui';
 import { supabase } from '@/lib/supabase';
 import { errorMessage } from '@/lib/utils';
 import { usePublicSettings } from '@/features/administration/settings';
-import { parseQuestionCsv, templateCsv, type ParsedFile } from './questionCsv';
+import { checkCurriculum, curriculumCodes, parseQuestionCsv, templateCsv, type ParsedFile } from './questionCsv';
+import { useFeature } from '@/lib/features';
+import { call } from '@/features/challenges/api';
+import { DownloadCodes } from '@/features/readiness/CurriculumPicker';
 import { qtypeLabel } from './QuestionBanks';
 
 /** 1.6 · Import questions from a CSV file into a bank. The file is read here and never uploaded. */
 export function ImportQuestionsDialog({ bankId, open, onClose, onImported }: { bankId: string; open: boolean; onClose: () => void; onImported: () => void }) {
   const toast = useToast();
   const settings = usePublicSettings();
+  const tagsOn = useFeature('readiness').on;
   const lim = (settings.data?.['limits.question_import'] ?? {}) as { enabled?: boolean; max_rows?: number };
   const maxRows = Number(lim.max_rows ?? 200);
   const off = lim.enabled === false;
@@ -25,6 +29,16 @@ export function ImportQuestionsDialog({ bankId, open, onClose, onImported }: { b
     setServerError(null);
     if (!f) return;
     const parsed = parseQuestionCsv(await f.arrayBuffer(), maxRows);
+    // 3.4: check every curriculum code in one request, so each row shows its own problem before importing.
+    const codes = curriculumCodes(parsed.rows);
+    if (codes.length) {
+      let found: { code: string; matches: number }[] | null = null;
+      if (tagsOn) {
+        try { found = await call<{ code: string; matches: number }[]>('resolve_curriculum_codes', { p_codes: codes }); }
+        catch (e) { parsed.fileProblems.push(`The curriculum codes could not be checked: ${errorMessage(e)}`); }
+      }
+      parsed.rows = checkCurriculum(parsed.rows, found, tagsOn);
+    }
     setFile({ name: f.name, parsed });
   };
   const template = () => {
@@ -59,8 +73,10 @@ export function ImportQuestionsDialog({ bankId, open, onClose, onImported }: { b
         <ol className="list-decimal space-y-1 pl-5 text-sm text-ink-700">
           <li>Download the template: it has one example of every question type.</li>
           <li>Replace the examples with your questions. For choices, put the letter in <b>correct</b> (<code>B</code>, or <code>A;C</code> for several). For fill in the blank, separate accepted answers with <code>|</code>. For matching, write <code>left = right</code> in the option columns; for ordering, list the items in the right order.</li>
+          {tagsOn && <li>Optional: put sub-strand codes in <b>curriculum</b> (up to 3, separated by <code>|</code>) so the questions arrive tagged for Readiness. Download the codes for your subject below.</li>}
           <li>Save as CSV (comma or semicolon, any Excel CSV type) and choose the file. Up to {maxRows} questions at a time.</li>
         </ol>
+        {tagsOn && <DownloadCodes />}
         <div className="flex flex-wrap gap-2">
           <Button variant="secondary" leftIcon={<Download className="h-4 w-4" />} onClick={template}>Download template</Button>
           <Button variant="outline" leftIcon={<FileUp className="h-4 w-4" />} onClick={() => input.current?.click()}>{file ? 'Choose another file' : 'Choose CSV file'}</Button>

@@ -11,6 +11,7 @@ import { useAuth } from '@/features/authentication/AuthProvider';
 import { useManagedCourses } from '@/features/teachers/queries';
 import { useFeature } from '@/lib/features';
 import { ImportQuestionsDialog } from './ImportQuestions';
+import { CurriculumTags } from '@/features/readiness/CurriculumTags';
 
 export const QTYPES: { v: string; label: string }[] = [
   { v: 'multiple_choice', label: 'Multiple choice' }, { v: 'multiple_select', label: 'Multiple select' }, { v: 'true_false', label: 'True / false' },
@@ -219,6 +220,7 @@ function QuestionEditorDialog({ bankId, questionId, onClose }: { bankId: string;
             <Field label="Category"><Input value={d.category} onChange={(e) => set('category', e.target.value)} /></Field>
             <Field label="Tags" hint="Comma separated"><Input value={d.tags} onChange={(e) => set('tags', e.target.value)} /></Field>
           </div>
+          {questionId && questionId !== 'new' && <CurriculumTags kind="question" id={questionId} />}
         </div>
       )}
     </Dialog>

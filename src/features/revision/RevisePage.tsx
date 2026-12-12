@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2, RotateCcw, XCircle } from 'lucide-react';
 import { Button, ButtonLink, Card, CardBody, EmptyState, LoadingBlock, PageHeader, useToast } from '@/components/ui';
@@ -9,7 +9,7 @@ import { CorrectAnswer, isAnswered, QuestionInput, type AttemptQuestion } from '
 import { call } from '@/features/challenges/api';
 
 type RevQ = Omit<AttemptQuestion, 'marks' | 'response'> & { step: number; source: 'assessment' | 'challenge' };
-type Today = { total: number; questions: RevQ[] };
+type Today = { total: number; questions: RevQ[]; strand?: { id: string; code: string | null; title: string } | null };
 type Checked = { correct: boolean; answer: Record<string, unknown> | null; explanation: string | null; learned: boolean; next_in_days: number | null };
 
 const asQuestion = (q: RevQ, response: Record<string, unknown>, key?: Record<string, unknown> | null): AttemptQuestion =>
@@ -26,12 +26,13 @@ export function RevisePage() {
   const [checked, setChecked] = useState<Checked | null>(null);
   const [busy, setBusy] = useState(false);
   const [right, setRight] = useState(0);
-  const data = useQuery({ queryKey: ['revision-today'], enabled: on, staleTime: Infinity, retry: false, queryFn: () => call<Today>('revision_today') });
+  const strand = useSearchParams()[0].get('strand');
+  const data = useQuery({ queryKey: ['revision-today', strand], enabled: on, staleTime: Infinity, retry: false, queryFn: () => call<Today>('revision_today', strand ? { p_strand: strand } : {}) });
   if (loading || data.isLoading) return <LoadingBlock />;
   if (!on) return <EmptyState icon={<RotateCcw className="h-6 w-6" />} title="Revision is coming soon" />;
   if (data.error) return <EmptyState icon={<RotateCcw className="h-6 w-6" />} title="Revision isn’t available" description={errorMessage(data.error)} />;
   const qs = data.data!.questions;
-  const header = <PageHeader back={{ to: '/learn', label: 'Home' }} eyebrow="Practice only · not in your grades" title="Revise your mistakes"
+  const header = <PageHeader back={strand ? { to: '/learn/readiness', label: 'Readiness' } : { to: '/learn', label: 'Home' }} eyebrow={data.data?.strand ? `Practice only · ${data.data.strand.code ? `${data.data.strand.code} · ` : ''}${data.data.strand.title}` : 'Practice only · not in your grades'} title="Revise your mistakes"
     description="Questions you got wrong come back after 1, 2, 4, 8 and 16 days. Get one right at 16 days and it’s learned." />;
   if (qs.length === 0) return <div className="space-y-6">{header}<EmptyState icon={<CheckCircle2 className="h-6 w-6" />} title="Nothing to revise today" description="New questions appear after your quizzes close." action={<ButtonLink to="/learn">Back to Home</ButtonLink>} /></div>;
   if (i >= qs.length) {

@@ -133,6 +133,8 @@ const CalendarPage = L(() => import('@/features/calendar/CalendarPage'), 'Calend
 const MyGrades = L(() => import('@/features/analytics/MyGrades'), 'MyGrades');
 const GradeHistory = L(() => import('@/features/analytics/GradeHistory'), 'GradeHistory');
 const ChallengePage = L(() => import('@/features/challenges/ChallengePage'), 'ChallengePage');
+const ReadinessPage = L(() => import('@/features/readiness/ReadinessPage'), 'ReadinessPage');
+const CurriculumTagsPage = L(() => import('@/features/readiness/CurriculumTagsPage'), 'CurriculumTagsPage');
 const RevisePage = L(() => import('@/features/revision/RevisePage'), 'RevisePage');
 const LearnerLive = L(() => import('@/features/liveActivities/LearnerLive'), 'LearnerLivePage');
 const LiveRun = L(() => import('@/features/liveActivities/LiveRun'), 'LiveRunPage');
@@ -270,6 +272,7 @@ export function App() {
                     <Route path="grades/history" element={<GradeHistory />} />
                     <Route path="challenges/:challengeId" element={<ChallengePage />} />
                     <Route path="revise" element={<RevisePage />} />
+                    <Route path="readiness" element={<ReadinessPage />} />
                     <Route path="activity/:id" element={<LearnerLive />} />
                     <Route path="notes" element={<NotesPage />} />
                     <Route path="notes/:noteId" element={<NoteEditPage />} />
@@ -288,6 +291,7 @@ export function App() {
                     <Route path="assessments/:assessmentId" element={<AssessmentBuilder />} />
                     <Route path="attempts/:attemptId" element={<GradeAttempt />} />
                     <Route path="banks" element={<Banks />} />
+                    <Route path="curriculum-tags" element={<CurriculumTagsPage />} />
                     <Route path="banks/:bankId" element={<BankEditor />} />
                     <Route path="assignments" element={<TeachAssignments />} />
                     <Route path="assignments/:assignmentId" element={<AssignmentManage />} />

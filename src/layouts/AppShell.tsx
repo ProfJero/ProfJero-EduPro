@@ -7,7 +7,7 @@ import {
   ClipboardList, Code2, Compass, CreditCard, FileStack, FlaskConical, FolderOpen, Gauge, GraduationCap, Home, Inbox, LayoutDashboard, Library,
   LifeBuoy, LogOut, Megaphone, Menu as MenuIcon, MessagesSquare, Moon, Presentation, ScrollText, Search, Settings, ShieldCheck, Sigma, Sparkles,
   Sun, Swords, Table2, Tags, TrendingUp, UserCog, Users, UsersRound, Video, Wand2, WifiLow, X, CalendarCheck, BookText, Plug,
-  MessageSquareHeart, PartyPopper, SlidersHorizontal, HeartPulse,
+  MessageSquareHeart, PartyPopper, SlidersHorizontal, HeartPulse, Target,
 } from 'lucide-react';
 import { Logo, LogoMark } from '@/components/brand/Logo';
 import { Avatar, Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger } from '@/components/ui';
@@ -50,6 +50,7 @@ function navFor(ws: Workspace): NavGroup[] {
           { to: '/learn/assignments', label: 'Assignments', icon: ClipboardList },
           { to: '/learn/grades', label: 'Grades', icon: Table2 },
           { to: '/learn/notes', label: 'My notes', icon: NotebookPen, feature: 'summary_notes' },
+          { to: '/learn/readiness', label: 'Readiness', icon: Target, feature: 'readiness' },
           { to: '/learn/resources', label: 'Resources & Offline', icon: BookMarked },
           { to: '/curriculum', label: 'Curriculum Library', icon: Library },
           { to: '/learn/scores', label: 'My scores', icon: ClipboardList },
@@ -83,6 +84,7 @@ function navFor(ws: Workspace): NavGroup[] {
           { to: '/teach/lessons', label: 'Lessons', icon: FileStack },
           { to: '/teach/assessments', label: 'Assessments', icon: ClipboardCheck },
           { to: '/teach/banks', label: 'Question Banks', icon: Library },
+          { to: '/teach/curriculum-tags', label: 'Curriculum tags', icon: Tags, feature: 'readiness' },
           { to: '/teach/assignments', label: 'Assignments', icon: ClipboardList },
           { to: '/teach/gradebook', label: 'Gradebook', icon: Table2 },
           { to: '/teach/live', label: 'Live Classes', icon: Video },
