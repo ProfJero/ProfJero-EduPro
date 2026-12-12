@@ -148,8 +148,9 @@ test('exams are left out by default; answers hidden by the teacher are left out;
   assert.equal(await tick(), 1, 'the teacher turned revision on for this exam');
   assert.deepEqual((await items(AMA)).map((i) => i.question_id), [Q[3]]);
   // a daily challenge: held until it closes, then the wrong answers are collected
+  await db.query(`delete from public.daily_challenges where class_id = $1 and day = private.accra_today()`, [CLASS]); // earlier test files may leave one
   const ch = (await db.query(`insert into public.daily_challenges (class_id, title, day, opens_at, closes_at, question_ids, created_by)
-    values ($1, 'Today', private.accra_today(), now() - interval '1 hour', now() + interval '1 hour', $2, $3) on conflict (class_id, day) do update set closes_at = excluded.closes_at, question_ids = excluded.question_ids returning id`,
+    values ($1, 'Today', private.accra_today(), now() - interval '1 hour', now() + interval '1 hour', $2, $3) returning id`,
     [CLASS, [Q[0], Q[1], Q[2], Q[3], Q[1]], TEACHER])).rows[0].id;
   await db.query(`insert into public.daily_challenge_attempts (challenge_id, user_id, total, submitted_at, correct, points, answers) values ($1, $2, 5, now(), 3, 30, $3)`,
     [ch, AMA, { [Q[0]]: pick(1, false), [Q[1]]: pick(2), [Q[2]]: pick(3), [Q[3]]: pick(4) }]);
