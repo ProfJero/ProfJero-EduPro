@@ -13,6 +13,7 @@ import { useFeature } from '@/lib/features';
 import { effectiveIntegrity, IntegrityFields, useIntegrityDefaults, type IntegritySettings } from './integrity';
 import { FlagDetailsDialog } from './penalties';
 import { DuplicateAssessmentDialog } from './DuplicateAssessment';
+import { QuestionAnalytics } from './QuestionAnalytics';
 import { usePagedQuery, useSearchBox, useSearchParamState } from '@/lib/paging';
 
 type A = {
@@ -142,7 +143,7 @@ export function AssessmentBuilder() {
             <Button onClick={saveSettings}>Save settings</Button>
           </CardBody></Card>
         ) },
-        { value: 'results', label: 'Results & marking', content: <Results assessment={a} onReleased={refresh} /> },
+        { value: 'results', label: 'Results & marking', content: <ResultsTab assessment={a} onReleased={refresh} /> },
         ...(live.visible ? [{ value: 'live', label: live.preview ? 'Live (preview)' : 'Live', content: <LiveMonitor assessment={a} /> }] : []),
       ]} />
     </div>
@@ -152,6 +153,26 @@ export function AssessmentBuilder() {
 type Row = { attempt_id: string | null; user_id: string; learner_name: string; attempt_no: number; status: string; started_at: string | null; submitted_at: string | null; score: number | null; max_score: number | null; percentage: number | null; passed: boolean | null; pending_manual: boolean | null; not_counted: boolean; allowed_attempts: number;
   flags?: number; leaves?: number; offline_minutes?: number; auto_reason?: string | null; raw_score?: number | null; penalties?: { id: string; kind: string; text: string }[] | null;
   total_count?: number; submitted_count?: number; marking_count?: number; average_pct?: number | null };
+
+/** Results & marking: the students list, and (2.5) a Questions view that loads only when opened. */
+function ResultsTab({ assessment, onReleased }: { assessment: A; onReleased: () => void }) {
+  const qa = useFeature('question_analytics');
+  const [view, setView] = useSearchParamState('view');
+  if (!qa.visible) return <Results assessment={assessment} onReleased={onReleased} />;
+  const questions = view === 'questions';
+  return (
+    <div className="space-y-4">
+      <div className="inline-flex rounded-lg border border-ink-200 p-0.5" role="group" aria-label="Show results by">
+        {([['', 'Students'], ['questions', qa.preview ? 'Questions (preview)' : 'Questions']] as const).map(([v, label]) => (
+          <button key={label} type="button" aria-pressed={(view || '') === v} data-testid={`results-view-${v || 'students'}`}
+            className={`rounded-md px-3 py-1.5 text-sm font-semibold ${(view || '') === v ? 'bg-brand-600 text-white' : 'text-ink-600'}`}
+            onClick={() => setView(v)}>{label}</button>
+        ))}
+      </div>
+      {questions ? <QuestionAnalytics assessment={assessment} /> : <Results assessment={assessment} onReleased={onReleased} />}
+    </div>
+  );
+}
 
 function Results({ assessment, onReleased }: { assessment: A; onReleased: () => void }) {
   const toast = useToast();

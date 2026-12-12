@@ -246,3 +246,77 @@ test('2.4 Revise: Home shows what is due; one at a time, wrong shows the answer 
     await db.end();
   }
 });
+
+test('2.5 Question analytics: per-question results, who chose what, first/best attempt, and the reteach list goes into a daily challenge once closed', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const pg = (await import('pg')).default;
+  const db = new pg.Client({ connectionString: process.env.DB_URL ?? 'postgresql://postgres:postgres@127.0.0.1:54322/postgres' });
+  await db.connect();
+  const CLASS = '00000000-0000-4000-c000-000000000010'; const TEACHER = '00000000-0000-4000-a000-000000000006';
+  const KOFI = '00000000-0000-4000-a000-000000000007'; const KWAME = '00000000-0000-4000-a000-000000000003';
+  const id = (k: string, i: number) => `00000000-0000-4000-${k}-0000000026${String(i).padStart(2, '0')}`;
+  const BANK = id('e000', 0); const QUIZ = id('e300', 1);
+  await db.query(`insert into public.school_memberships (school_id, user_id, role) values ('00000000-0000-4000-b000-000000000001', $1, 'student') on conflict do nothing`, [KWAME]);
+  await db.query(`insert into public.class_enrolments (class_id, user_id, status) values ($1, $2, 'active') on conflict (class_id, user_id) do update set status = 'active'`, [CLASS, KWAME]);
+  await db.query(`insert into public.question_banks (id, title, owner_id, school_id) values ($1, 'E2E analytics bank', $2, '00000000-0000-4000-b000-000000000001') on conflict do nothing`, [BANK, TEACHER]);
+  await db.query(`insert into public.assessments (id, title, kind, class_id, created_by, status, closes_at, results_visibility, max_attempts)
+    values ($1, 'E2E analytics quiz', 'quiz', $2, $3, 'published', now() + interval '1 hour', 'immediate', 2) on conflict do nothing`, [QUIZ, CLASS, TEACHER]);
+  for (let i = 1; i <= 6; i++) {
+    await db.query(`insert into public.questions (id, bank_id, type, prompt) values ($1, $2, 'multiple_choice', $3) on conflict do nothing`, [id('e100', i), BANK, `Analytics Q${i}: pick Yes`]);
+    await db.query(`insert into public.question_options (id, question_id, label, position) values ($1, $3, 'Yes', 0), ($2, $3, 'No', 1) on conflict do nothing`, [id('e200', i), id('e201', i), id('e100', i)]);
+    await db.query(`insert into public.question_answer_keys (question_id, answer) values ($1, $2) on conflict do nothing`, [id('e100', i), { correct: [id('e200', i)] }]);
+    await db.query(`insert into public.assessment_questions (assessment_id, question_id, position) values ($1, $2, $3) on conflict do nothing`, [QUIZ, id('e100', i), i]);
+  }
+  const attempt = async (tid: string, user: string, no: number, right: number[], pct: number) => {
+    await db.query(`insert into public.assessment_attempts (id, assessment_id, user_id, attempt_no, status, submitted_at) values ($1, $2, $3, $4, 'graded', now())`, [tid, QUIZ, user, no]);
+    for (let i = 1; i <= 6; i++) {
+      const ok = right.includes(i);
+      await db.query(`insert into public.attempt_answers (attempt_id, question_id, response, is_correct, awarded_marks) values ($1, $2, $3, $4, $5)`,
+        [tid, id('e100', i), { option_id: ok ? id('e200', i) : id('e201', i) }, ok, ok ? 1 : 0]);
+    }
+    await db.query(`insert into public.assessment_results (attempt_id, assessment_id, user_id, score, max_score, percentage) values ($1, $2, $3, 0, 6, $4)`, [tid, QUIZ, user, pct]);
+  };
+  await attempt(id('e400', 1), KOFI, 1, [6], 17); // first attempt: only Q6 right
+  await attempt(id('e400', 2), KOFI, 2, [1, 2, 3, 4, 5, 6], 100);
+  await attempt(id('e400', 3), KWAME, 1, [1, 6], 33);
+  await db.query(`update public.platform_settings set value = 'true' where key in ('features.question_analytics', 'features.daily_challenges')`);
+  const day = (await db.query(`select (private.accra_today() + 3)::text d`)).rows[0].d;
+  await db.query(`delete from public.daily_challenges where class_id = $1 and day = $2`, [CLASS, day]);
+  try {
+    const { page: t, ctx: tc } = await asUser(browser, 'schoolteacher@profjero.test');
+    await t.goto(`/teach/assessments/${QUIZ}?tab=results`);
+    await t.getByTestId('results-view-questions').click();
+    await expect(t.getByTestId('question-analytics')).toContainText('2 students · each student’s first attempt');
+    await expect(t.getByTestId('qa-question')).toHaveCount(6);
+    // Q1: Kwame right, Kofi wrong on his first attempt → 50%. Hardest first: Q2–Q5 at 0%.
+    await expect(t.getByTestId('reteach').locator('li')).toHaveCount(5);
+    await expect(t.getByTestId('reteach').locator('li').first()).toContainText('0%');
+    const q6 = t.getByTestId('qa-question').filter({ hasText: 'Analytics Q6' });
+    await expect(q6).toContainText('2 of 2 right');
+    const q2 = t.getByTestId('qa-question').filter({ hasText: 'Analytics Q2' });
+    await q2.getByTestId('qa-option').filter({ hasText: 'No' }).click();
+    await expect(q2.getByTestId('qa-names')).toHaveText('Kofi Appiah, Kwame Owusu');
+    // Still open: no "Add to a daily challenge" yet.
+    await expect(t.getByTestId('reteach-wait')).toBeVisible();
+    await expect(t.getByTestId('reteach-add')).toHaveCount(0);
+    // Best attempt: Kofi's second attempt counts.
+    await t.getByTestId('qa-mode-best').click();
+    await expect(t).toHaveURL(/qmode=best/);
+    await expect(t.getByTestId('question-analytics')).toContainText('each student’s best attempt');
+    await expect(t.getByTestId('qa-question').filter({ hasText: 'Analytics Q2' })).toContainText('1 of 2 right');
+    // Once closed for everyone, the reteach list can become a daily challenge.
+    await db.query(`update public.assessments set closes_at = now() - interval '1 minute' where id = $1`, [QUIZ]);
+    await t.reload();
+    await t.getByTestId('reteach-add').click();
+    await t.getByTestId('reteach-day').fill(day);
+    await t.getByTestId('reteach-save').click();
+    await toast(t, 'Daily challenge scheduled');
+    const ch = (await db.query(`select title, cardinality(question_ids) n from public.daily_challenges where class_id = $1 and day = $2`, [CLASS, day])).rows[0];
+    expect(ch).toEqual({ title: 'Reteach: E2E analytics quiz', n: 5 });
+    await tc.close();
+  } finally {
+    await db.query(`update public.platform_settings set value = 'false' where key in ('features.question_analytics', 'features.daily_challenges')`);
+    await db.query(`delete from public.daily_challenges where class_id = $1 and day = $2`, [CLASS, day]);
+    await db.end();
+  }
+});
