@@ -126,3 +126,48 @@ test('2.2 Timetable: leader schedules a group meeting, member sees it in My week
     await db.end();
   }
 });
+
+test('2.3 Rankings: a lesson earns XP once, the learner sees their place and "Resets Monday", hides their name; the teacher sees everyone', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const pg = (await import('pg')).default;
+  const db = new pg.Client({ connectionString: process.env.DB_URL ?? 'postgresql://postgres:postgres@127.0.0.1:54322/postgres' });
+  await db.connect();
+  const CLASS = '00000000-0000-4000-c000-000000000010'; const KOFI = '00000000-0000-4000-a000-000000000007';
+  const COURSE = '00000000-0000-4000-d000-000000000001';
+  await db.query(`update public.platform_settings set value = 'true' where key = 'features.xp_rankings'`);
+  await db.query(`delete from public.xp_events where user_id = $1`, [KOFI]);
+  await db.query(`update public.learner_prefs set hide_name = false where user_id = $1`, [KOFI]);
+  try {
+    // A lesson completed twice gives XP once.
+    const lesson = (await db.query(`select id from public.lessons where course_id = $1 and status = 'published' order by position limit 1`, [COURSE])).rows[0].id;
+    for (let i = 0; i < 2; i++) await db.query(`insert into public.learning_activity (user_id, kind, course_id, lesson_id) values ($1, 'lesson_completed', $2, $3)`, [KOFI, COURSE, lesson]);
+    expect((await db.query(`select sum(points)::int s from public.xp_events where user_id = $1`, [KOFI])).rows[0].s).toBe(10);
+
+    const { page: l, ctx: lc } = await asUser(browser, 'student@profjero.test');
+    await l.goto(`/learn/classes/${CLASS}`);
+    await l.getByRole('tab', { name: 'Rankings' }).click();
+    const card = l.getByTestId('class-rankings');
+    await expect(card.getByTestId('rank-resets')).toHaveText('Resets Monday');
+    await expect(card.getByTestId('my-xp-rank')).toHaveText('You’re 1st this week · 10 XP');
+    await expect(card.getByTestId('rank-list')).toContainText('Kofi A. (you)');
+    await card.getByTestId('rank-all').click();
+    await expect(card.getByTestId('my-xp-rank')).toContainText('of all time');
+    await expect(card.getByTestId('rank-resets')).toHaveCount(0);
+    await card.getByTestId('rank-hide-name').click();
+    await expect(card.getByTestId('rank-hide-name')).toBeChecked();
+    await expect.poll(async () => (await db.query(`select hide_name from public.learner_prefs where user_id = $1`, [KOFI])).rows[0]?.hide_name).toBe(true);
+    await lc.close();
+
+    const { page: t, ctx: tc } = await asUser(browser, 'schoolteacher@profjero.test');
+    await t.goto(`/teach/classes/${CLASS}?tab=rankings`);
+    const tcard = t.getByTestId('class-rankings');
+    await expect(tcard.getByTestId('rank-list')).toContainText('Kofi A.');
+    await expect(tcard.getByTestId('rank-list')).toContainText('hidden from students');
+    await expect(tcard.getByTestId('my-xp-rank')).toHaveCount(0);
+    await tc.close();
+  } finally {
+    await db.query(`update public.platform_settings set value = 'false' where key = 'features.xp_rankings'`);
+    await db.query(`update public.learner_prefs set hide_name = false where user_id = $1`, [KOFI]);
+    await db.end();
+  }
+});

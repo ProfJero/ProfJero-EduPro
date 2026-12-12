@@ -2371,6 +2371,20 @@ isOneToOne: false
                   Relationships: [
                     
                   ]
+                },"xp_events": {
+                  Row: {
+                    "created_at": string,"id": number,"points": number,"reason": string,"ref_id": string,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"id"?: never,"points": number,"reason": string,"ref_id": string,"user_id": string
+                  }
+                  Update: {
+                    "created_at"?: string,"id"?: never,"points"?: number,"reason"?: string,"ref_id"?: string,"user_id"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
                 }
           }
           Views: {
@@ -2481,6 +2495,9 @@ isOneToOne: false
 { Args: { "p_class": string }; Returns: {
               "attendance_rate": number,"avatar_url": string,"avg_progress": number,"last_activity_at": string,"name": string,"submissions": number,"user_id": string
             }[]
+                           },
+"class_rankings":
+{ Args: { "p_class": string,"p_period"?: string }; Returns: Json
                            },
 "class_roster":
 { Args: { "p_class": string }; Returns: {

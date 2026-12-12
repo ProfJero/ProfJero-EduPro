@@ -43,7 +43,7 @@ export function ChallengeSettings() {
         ) : p.status !== 'off' ? (
           <Alert tone="info">Challenge emails are paused for now.<Button className="ml-2" size="sm" variant="outline" onClick={() => void set(false)}>Stop them</Button></Alert>
         ) : null}
-        <Checkbox label="Hide my name on challenge boards" description="Classmates see “Hidden name”. Your teacher still sees it." checked={p.hide_name} disabled={busy}
+        <Checkbox label="Hide my name on boards" description="Rankings, the challenge board and the Arena: classmates see “Hidden name”. Your teacher still sees it." checked={p.hide_name} disabled={busy}
           onChange={async (e) => { const v = e.target.checked; try { await call('set_hide_name', { p_hide: v }); qc.setQueryData(['challenge-email'], { ...p, hide_name: v }); void qc.invalidateQueries({ queryKey: ['challenge-board'] }); } catch (err) { toast.error('Could not save', errorMessage(err)); } }} />
       </CardBody>
     </Card>

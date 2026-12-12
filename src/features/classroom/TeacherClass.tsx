@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { BarChart3, BookOpen, Plus, CalendarCheck, Check, ClipboardList, Crown, KeyRound, Presentation, Target, Users, UsersRound, Video } from 'lucide-react';
+import { BarChart3, BookOpen, Plus, CalendarCheck, Check, ClipboardList, Crown, KeyRound, Medal, Presentation, Target, Users, UsersRound, Video } from 'lucide-react';
 import { useFeature } from '@/lib/features';
+import { ClassRankings } from '@/features/rankings/ClassRankings';
 import { TeacherChallenges } from '@/features/challenges/TeacherChallenges';
 import { Avatar, Badge, Button, ButtonLink, Card, CardBody, CardHeader, EmptyState, Input, LoadingBlock, PageHeader, Select, StickyActions, StickyToolbar, Tabs, useToast } from '@/components/ui';
 import { supabase, unwrap } from '@/lib/supabase';
@@ -21,6 +22,7 @@ import { ScoreSheets } from '@/features/scores/ScoreSheets';
 
 export function TeacherClassPage() {
   const challenges = useFeature('daily_challenges');
+  const rankings = useFeature('xp_rankings');
   const { classId } = useParams();
   const { data: cls, isLoading } = useClassInfo(classId);
   const sessions = useUpcomingSessions({ classId, days: 30 });
@@ -39,6 +41,7 @@ export function TeacherClassPage() {
         { value: 'students', label: <span className="inline-flex items-center gap-1.5"><Users className="h-4 w-4" />Students</span>, content: <div className="space-y-5"><ClassRoster classId={cls.id} className={cls.name} canEdit /><SectionsManager classId={cls.id} askSection={cls.ask_section} /></div> },
         { value: 'scores', label: <span className="inline-flex items-center gap-1.5"><ClipboardList className="h-4 w-4" />Scores</span>, content: <ScoreSheets classId={cls.id} className={cls.name} /> },
         ...(challenges.on ? [{ value: 'challenges', label: <span className="inline-flex items-center gap-1.5"><Target className="h-4 w-4" />Challenges</span>, content: <TeacherChallenges classId={cls.id} /> }] : []),
+        ...(rankings.on ? [{ value: 'rankings', label: <span className="inline-flex items-center gap-1.5"><Medal className="h-4 w-4" />Rankings</span>, content: <ClassRankings classId={cls.id} learner={false} /> }] : []),
         ...(independent ? [{ value: 'join', label: <span className="inline-flex items-center gap-1.5"><KeyRound className="h-4 w-4" />Join & invite</span>, content: <JoinSettings cls={cls} /> }] : []),
         { value: 'leaders', label: <span className="inline-flex items-center gap-1.5"><Crown className="h-4 w-4" />Leaders</span>, content: <LeadersPanel classId={cls.id} /> },
         { value: 'groups', label: <span className="inline-flex items-center gap-1.5"><UsersRound className="h-4 w-4" />Groups</span>, content: <GroupManager classId={cls.id} canManage isTeacher settings={{ selfJoin: cls.groups_self_join, maxSize: cls.group_max_size }} /> },

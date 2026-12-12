@@ -42,7 +42,7 @@ export function Leaderboard({ classId, learner = true }: { classId: string; lear
           </ol>
         )}
         {learner && (
-          <Checkbox label="Hide my name" description="Others see “Hidden name” instead of your first name and initial. Your teacher still sees it." checked={b.hide_name} disabled={saving}
+          <Checkbox label="Hide my name" description="On every board, others see “Hidden name” instead of your first name and initial. Your teacher still sees it." checked={b.hide_name} disabled={saving}
             onChange={(e) => void toggle(e.target.checked)} data-testid="hide-name" />
         )}
       </CardBody>

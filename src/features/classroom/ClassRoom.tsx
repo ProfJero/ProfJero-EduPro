@@ -1,8 +1,9 @@
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { BookOpen, CalendarCheck, ClipboardList, Crown, Megaphone, Presentation, Target, Users, Video } from 'lucide-react';
+import { BookOpen, CalendarCheck, ClipboardList, Crown, Medal, Megaphone, Presentation, Target, Users, Video } from 'lucide-react';
 import { useFeature } from '@/lib/features';
 import { Leaderboard } from '@/features/challenges/Leaderboard';
+import { ClassRankings } from '@/features/rankings/ClassRankings';
 import { Badge, EmptyState, LoadingBlock, PageHeader, ProgressBar, Tabs } from '@/components/ui';
 import { supabase, unwrap } from '@/lib/supabase';
 import { fmtDate, fmtDateTime } from '@/lib/dates';
@@ -39,6 +40,7 @@ export function ClassAnnouncements({ classId }: { classId: string }) {
 
 export function ClassRoomPage() {
   const challenges = useFeature('daily_challenges');
+  const rankings = useFeature('xp_rankings');
   const { classId } = useParams();
   const { user } = useAuth();
   const { data: cls, isLoading } = useClassInfo(classId);
@@ -71,6 +73,7 @@ export function ClassRoomPage() {
         { value: 'groups', label: <span className="inline-flex items-center gap-1.5"><Users className="h-4 w-4" />Study groups</span>, content: can('manage_groups') ? <GroupManager classId={cls.id} isTeacher={false} /> : <ClassGroups classId={cls.id} selfJoin={cls.groups_self_join} /> },
         { value: 'scores', label: <span className="inline-flex items-center gap-1.5"><ClipboardList className="h-4 w-4" />My scores</span>, content: <MyScores classId={cls.id} /> },
         ...(challenges.on ? [{ value: 'challenges', label: <span className="inline-flex items-center gap-1.5"><Target className="h-4 w-4" />Challenge board</span>, content: <Leaderboard classId={cls.id} /> }] : []),
+        ...(rankings.on ? [{ value: 'rankings', label: <span className="inline-flex items-center gap-1.5"><Medal className="h-4 w-4" />Rankings</span>, content: <ClassRankings classId={cls.id} /> }] : []),
         { value: 'live', label: <span className="inline-flex items-center gap-1.5"><Video className="h-4 w-4" />Live classes</span>, content: sessions.data?.length ? <div className="space-y-3">{sessions.data.map((s) => <SessionCard key={s.id} s={s} compact />)}</div> : <EmptyState title="No live classes scheduled" /> },
         { value: 'courses', label: <span className="inline-flex items-center gap-1.5"><BookOpen className="h-4 w-4" />Lessons</span>, content: courses.data?.length ? (
           <div className="grid gap-3 sm:grid-cols-2">{courses.data.map((c) => (
