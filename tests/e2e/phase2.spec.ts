@@ -23,6 +23,14 @@ test('2.1 Daily challenges: teacher fills days, learner takes today’s from Hom
     await t.getByTestId('challenge-bank').selectOption(BANK);
     await t.getByTestId('challenge-fill').click();
     await expect(t.getByTestId('challenge-list').locator('li')).not.toHaveCount(0);
+    // Fill covers school days only; at a weekend, add today's challenge so the rest of the test can run.
+    const weekend = (await db.query(`select extract(isodow from private.accra_today()) >= 6 w`)).rows[0].w;
+    if (weekend) {
+      await db.query(`insert into public.daily_challenges (class_id, bank_id, title, day, opens_at, closes_at, question_ids, created_by)
+        select class_id, bank_id, title, private.accra_today(), now(), now() + interval '1 hour', question_ids, created_by
+          from public.daily_challenges where class_id = $1 order by day limit 1 on conflict (class_id, day) do nothing`, [CLASS]);
+      await t.reload();
+    }
     await expect(t.getByTestId('challenge-list')).toContainText('Today');
     await tc.close();
     // Whatever time the test runs, make today's challenge open now.
