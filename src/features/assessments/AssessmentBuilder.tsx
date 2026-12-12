@@ -14,6 +14,8 @@ import { effectiveIntegrity, IntegrityFields, useIntegrityDefaults, type Integri
 import { FlagDetailsDialog } from './penalties';
 import { DuplicateAssessmentDialog } from './DuplicateAssessment';
 import { QuestionAnalytics } from './QuestionAnalytics';
+import { MockSettings } from './MockSettings';
+import { mockGrade, sectionLetter, type Section } from './mock';
 import { usePagedQuery, useSearchBox, useSearchParamState } from '@/lib/paging';
 
 type A = {
@@ -21,8 +23,9 @@ type A = {
   duration_minutes: number | null; pass_mark_pct: number; max_attempts: number; shuffle_questions: boolean; shuffle_options: boolean;
   results_visibility: 'immediate' | 'after_close' | 'manual'; show_correct_answers: boolean; results_released: boolean; status: 'draft' | 'in_review' | 'published' | 'unpublished' | 'archived';
   integrity?: Partial<IntegritySettings>; questions_per_page?: number; alert_teachers?: boolean; use_for_revision?: boolean | null;
+  /** 2.6 */ mock?: boolean; sections?: Section[]; results_release_at?: string | null;
 };
-type AQ = { question_id: string; position: number; marks_override: number | null; question: { prompt: string; type: string; marks: number } | null };
+type AQ = { question_id: string; position: number; marks_override: number | null; section?: number | null; question: { prompt: string; type: string; marks: number } | null };
 
 export function AssessmentBuilder() {
   const { assessmentId } = useParams();
@@ -30,7 +33,7 @@ export function AssessmentBuilder() {
   const qc = useQueryClient();
   const toast = useToast();
   const aQ = useQuery({ queryKey: ['assessment-edit', assessmentId], queryFn: async () => unwrap(await supabase.from('assessments').select('*').eq('id', assessmentId!).maybeSingle()) as A | null });
-  const qsQ = useQuery({ queryKey: ['assessment-questions', assessmentId], queryFn: async () => unwrap(await supabase.from('assessment_questions').select('question_id, position, marks_override, question:questions(prompt, type, marks)').eq('assessment_id', assessmentId!).order('position')) as unknown as AQ[] });
+  const qsQ = useQuery({ queryKey: ['assessment-questions', assessmentId], queryFn: async () => unwrap(await supabase.from('assessment_questions').select('question_id, position, marks_override, section, question:questions(prompt, type, marks)').eq('assessment_id', assessmentId!).order('position')) as unknown as AQ[] });
   const [form, setForm] = useState<A | null>(null);
   const integ = useFeature('quiz_integrity');
   const pages = useFeature('quiz_pages');
@@ -38,6 +41,7 @@ export function AssessmentBuilder() {
   const integDefaults = useIntegrityDefaults();
   const tools = useFeature('teacher_tools');
   const revision = useFeature('revision');
+  const mockF = useFeature('mock_exams');
   const [copying, setCopying] = useState(false);
   useEffect(() => { if (aQ.data) setForm(aQ.data); }, [aQ.data]);
   if (aQ.isLoading || !form) return aQ.isLoading ? <LoadingBlock /> : <EmptyState title="Assessment not found" />;
@@ -74,13 +78,24 @@ export function AssessmentBuilder() {
         { value: 'questions', label: `Questions (${qs.length})`, content: (
           <div className="grid gap-6 xl:grid-cols-[1fr_24rem]">
             <Card>
-              <CardHeader title="Questions" description={`${qs.length} questions · ${total} marks total`} />
+              <CardHeader title="Questions" description={(a.sections?.length ?? 0) > 0
+                ? a.sections!.map((sec, k) => { const n = qs.filter((q) => Math.min(q.section ?? 1, a.sections!.length) === k + 1).length;
+                    return `${sectionLetter(k + 1)}: ${n} question${n === 1 ? '' : 's'}${sec.pool_size && sec.pool_size < n ? ` (each student gets ${sec.pool_size})` : ''}${sec.best ? ` · answer any ${sec.best}` : ''}`; }).join(' · ')
+                : `${qs.length} questions · ${total} marks total`} />
               <CardBody>
                 {qs.length ? (
                   <ol className="space-y-2">{qs.map((q, i) => (
                     <li key={q.question_id} className="flex items-start gap-3 rounded-xl border border-ink-200 p-3">
                       <span className="mt-0.5 w-6 text-center font-bold text-ink-400">{i + 1}</span>
                       <div className="min-w-0 flex-1"><p className="line-clamp-2 text-sm font-medium">{q.question?.prompt}</p><p className="mt-1 text-xs text-ink-500">{qtypeLabel(q.question?.type ?? '')}</p></div>
+                      {(a.sections?.length ?? 0) > 0 && (
+                        <label className="text-xs"><span className="sr-only">Section</span>
+                          <Select className="h-9 w-20" value={String(Math.min(q.section ?? 1, a.sections!.length))} data-testid="question-section"
+                            onChange={async (e) => { const { error } = await supabase.from('assessment_questions').update({ section: Number(e.target.value) }).eq('assessment_id', a.id).eq('question_id', q.question_id); if (error) toast.error('Could not move', error.message); else refresh(); }}>
+                            {a.sections!.map((_s, k) => <option key={k} value={k + 1}>{sectionLetter(k + 1)}</option>)}
+                          </Select>
+                        </label>
+                      )}
                       <label className="text-xs"><span className="sr-only">Marks</span><Input type="number" min={0.5} step={0.5} className="h-9 w-20" defaultValue={Number(q.marks_override ?? q.question?.marks ?? 1)} onBlur={async (e) => { await supabase.from('assessment_questions').update({ marks_override: Number(e.target.value) }).eq('assessment_id', a.id).eq('question_id', q.question_id); refresh(); }} /></label>
                       <div className="flex flex-col">
                         <button aria-label="Move up" disabled={i === 0} className="text-ink-400 disabled:opacity-30" onClick={() => { const ids = qs.map((x) => x.question_id); [ids[i], ids[i - 1]] = [ids[i - 1], ids[i]]; void reorder(ids); }}><ArrowUp className="h-4 w-4" /></button>
@@ -111,8 +126,8 @@ export function AssessmentBuilder() {
               <Field label="Closes"><Input type="datetime-local" value={isoToLocalInput(form.closes_at)} onChange={(e) => f('closes_at', localInputToIso(e.target.value))} /></Field>
               <Field label="Time limit (minutes)" hint="Empty = untimed. Enforced on the server."><Input type="number" min={1} max={600} value={form.duration_minutes ?? ''} onChange={(e) => f('duration_minutes', e.target.value ? Number(e.target.value) : null)} /></Field>
               <Field label="Pass mark (%)"><Input type="number" min={0} max={100} value={form.pass_mark_pct} onChange={(e) => f('pass_mark_pct', Number(e.target.value))} /></Field>
-              <Field label="Attempts allowed"><Input type="number" min={1} max={50} value={form.max_attempts} onChange={(e) => f('max_attempts', Number(e.target.value))} /></Field>
-              <Field label="Type"><Select value={form.kind} onChange={(e) => f('kind', e.target.value)}><option value="quiz">Quiz</option><option value="test">Test</option><option value="exam">Exam</option><option value="practice">Practice</option></Select></Field>
+              <Field label="Attempts allowed" hint={form.mock ? 'A mock has one attempt.' : undefined}><Input type="number" min={1} max={50} disabled={form.mock} value={form.mock ? 1 : form.max_attempts} onChange={(e) => f('max_attempts', Number(e.target.value))} /></Field>
+              <Field label="Type"><Select value={form.mock ? 'exam' : form.kind} disabled={form.mock} onChange={(e) => f('kind', e.target.value)}><option value="quiz">Quiz</option><option value="test">Test</option><option value="exam">Exam</option><option value="practice">Practice</option></Select></Field>
               {pages.visible && (integ.visible ? effectiveIntegrity(integDefaults, form.integrity).delivery : 'all_at_once') === 'all_at_once' && (
                 <Field label="Questions per page" hint={pages.preview ? 'Preview: students see one question per screen until “Quiz pages” is switched on.' : 'Students move freely between pages and can change answers until they hand in.'}>
                   <Select value={String(form.questions_per_page ?? 5)} onChange={(e) => f('questions_per_page', Number(e.target.value))} data-testid="questions-per-page">
@@ -129,6 +144,11 @@ export function AssessmentBuilder() {
               <Checkbox label="Use wrong answers for revision" data-testid="use-for-revision"
                 description={form.show_correct_answers ? 'After this closes for everyone (including extended deadlines), each student’s wrong answers come back in their Revise practice. Off by default for exams.' : 'Needs “Show correct answers” on.'}
                 checked={form.use_for_revision ?? form.kind !== 'exam'} onChange={(e) => f('use_for_revision', e.target.checked)} />
+            )}
+            {mockF.visible && (
+              <MockSettings preview={mockF.preview} counts={(form.sections ?? []).map((_, k) => qs.filter((q) => Math.min(q.section ?? 1, form.sections!.length) === k + 1).length)}
+                value={{ mock: form.mock ?? false, sections: form.sections ?? [], results_release_at: form.results_release_at ?? null }}
+                onChange={(v) => setForm({ ...form, ...v, ...(v.mock ? { kind: 'exam', max_attempts: 1, results_visibility: form.results_visibility === 'immediate' ? 'manual' : form.results_visibility } : {}) })} />
             )}
             {integ.visible ? (
               <section className="space-y-4 border-t border-ink-100 pt-5">
@@ -211,7 +231,7 @@ function Results({ assessment, onReleased }: { assessment: A; onReleased: () => 
   const refresh = () => { void refetch(); void grants.refetch(); setPicked(new Map()); };
   const exportCsv = async () => {
     const all = unwrap(await supabase.rpc('assessment_results_overview', { p_assessment: assessment.id })) as Row[];
-    downloadCsv(`${assessment.title}-results.csv`, all.filter((r) => r.attempt_id).map((r) => ({ learner: r.learner_name, attempt: r.attempt_no, status: r.not_counted ? 'not counted' : r.status, submitted_at: r.submitted_at ?? '', score: r.score ?? '', max: r.max_score ?? '', percent: r.percentage ?? '', passed: r.passed ?? '' })));
+    downloadCsv(`${assessment.title}-results.csv`, all.filter((r) => r.attempt_id).map((r) => ({ learner: r.learner_name, attempt: r.attempt_no, status: r.not_counted ? 'not counted' : r.status, submitted_at: r.submitted_at ?? '', score: r.score ?? '', max: r.max_score ?? '', percent: r.percentage ?? '', passed: r.passed ?? '', ...(assessment.mock ? { mock_grade: r.pending_manual ? '' : mockGrade(r.percentage)?.grade ?? '' } : {}) })));
   };
   const status = (r: Row) => {
     if (r.status === 'not_started') return <Badge>Not started</Badge>;
@@ -262,7 +282,7 @@ function Results({ assessment, onReleased }: { assessment: A; onReleased: () => 
         { key: 'n', header: 'Learner', primary: true, cell: (r) => <div className="min-w-0">{r.learner_name}{extra.visible && <GrantChip grants={grantsOf(r.user_id)} />}</div> },
         { key: 'a', header: 'Attempt', cell: (r) => (r.attempt_id ? `${r.attempt_no} of ${r.allowed_attempts}` : `0 of ${r.allowed_attempts}`) },
         { key: 's', header: 'Submitted', cell: status },
-        { key: 'sc', header: 'Score', cell: (r) => (r.score == null ? '—' : <span className={r.not_counted ? 'text-ink-400 line-through' : undefined}>{`${Number(r.score)}/${Number(r.max_score)} (${Math.round(Number(r.percentage))}%)`}{r.raw_score != null && <span className="block text-xs text-ink-500">marked {Number(r.raw_score)} before penalty</span>}</span>) },
+        { key: 'sc', header: 'Score', cell: (r) => (r.score == null ? '—' : <span className={r.not_counted ? 'text-ink-400 line-through' : undefined}>{`${Number(r.score)}/${Number(r.max_score)} (${Math.round(Number(r.percentage))}%)`}{assessment.mock && !r.pending_manual && !r.not_counted && <Badge className="ml-1.5" data-testid="mock-grade">{mockGrade(r.percentage)?.grade}</Badge>}{r.raw_score != null && <span className="block text-xs text-ink-500">marked {Number(r.raw_score)} before penalty</span>}</span>) },
         ...(integ.visible ? [{ key: 'flags', header: 'Integrity', cell: (r: Row) => (!r.attempt_id ? '—' : (
           <div className="flex flex-wrap items-center gap-1.5" data-testid="integrity-cell">
             {r.flags || r.offline_minutes || r.penalties?.length

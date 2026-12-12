@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { ClipboardCheck, Copy, Plus } from 'lucide-react';
-import { Badge, Button, DataTable, Dialog, EmptyState, Field, Input, LoadingBlock, PageHeader, Select, StatusBadge, useToast } from '@/components/ui';
+import { Alert, Badge, Button, DataTable, Dialog, EmptyState, Field, Input, LoadingBlock, PageHeader, Select, StatusBadge, useToast } from '@/components/ui';
 import { supabase, unwrap } from '@/lib/supabase';
 import { pageOf, usePagedQuery } from '@/lib/paging';
 import { fmtDateTime } from '@/lib/dates';
@@ -11,6 +11,7 @@ import { useManagedCourses, useTeachingClasses } from '@/features/teachers/queri
 import { ASSESSMENT_SELECT, type AssessmentRow } from './queries';
 import { useFeature } from '@/lib/features';
 import { DuplicateAssessmentDialog } from './DuplicateAssessment';
+import { WASSCE_TEMPLATE } from './mock';
 
 /** Course/class picker values encoded as "course:<id>" or "class:<id>". */
 export function useTeachingTargets() {
@@ -32,6 +33,8 @@ export function TeacherAssessments() {
   const [title, setTitle] = useState('');
   const [target, setTarget] = useState('');
   const [kind, setKind] = useState('quiz');
+  const [mockOpen, setMockOpen] = useState(false);
+  const mockF = useFeature('mock_exams');
   const tools = useFeature('teacher_tools');
   const [copying, setCopying] = useState<AssessmentRow | null>(null);
   const { rows, isLoading, pager } = usePagedQuery({
@@ -49,7 +52,7 @@ export function TeacherAssessments() {
   const pendingBy = (id: string) => (pending.data ?? []).filter((p) => p.assessment_id === id).length;
   return (
     <div>
-      <PageHeader title="Assessments" description="Quizzes, tests and exams with automatic and manual grading." actions={<><Link to="/teach/banks" className="self-center text-sm font-semibold text-brand-700">Question banks</Link><Button leftIcon={<Plus className="h-4 w-4" />} onClick={() => setOpen(true)} disabled={!targets.options.length}>New assessment</Button></>} />
+      <PageHeader title="Assessments" description="Quizzes, tests and exams with automatic and manual grading." actions={<><Link to="/teach/banks" className="self-center text-sm font-semibold text-brand-700">Question banks</Link>{mockF.visible && <Button variant="outline" onClick={() => { setTitle(''); setMockOpen(true); }} disabled={!targets.options.length} data-testid="new-mock">New WASSCE-style mock{mockF.preview ? ' (preview)' : ''}</Button>}<Button leftIcon={<Plus className="h-4 w-4" />} onClick={() => setOpen(true)} disabled={!targets.options.length}>New assessment</Button></>} />
       {isLoading || targets.loading ? <LoadingBlock /> : (
         <DataTable rows={rows} pager={pager} rowKey={(r) => r.id} empty={<EmptyState icon={<ClipboardCheck className="h-7 w-7" />} title="No assessments yet" description="Create a quiz or test for one of your courses or classes." />} columns={[
           { key: 't', header: 'Assessment', primary: true, cell: (r) => <Link to={`/teach/assessments/${r.id}`} className="font-semibold hover:text-brand-700">{r.title}</Link> },
@@ -62,6 +65,20 @@ export function TeacherAssessments() {
         ]} />
       )}
       {tools.visible && <DuplicateAssessmentDialog source={copying} onClose={() => setCopying(null)} />}
+      <Dialog open={mockOpen} onOpenChange={setMockOpen} title="New WASSCE-style mock"
+        description="Sets up an exam with Section A (40 objective questions, 1 mark each) and Section B (theory, answer any 4), a 3-hour timer, one attempt and results you release. It contains no questions."
+        footer={<><Button variant="outline" onClick={() => setMockOpen(false)}>Cancel</Button><Button disabled={title.trim().length < 2} data-testid="create-mock" onClick={async () => {
+          const [scope, id] = (target || targets.options[0]?.v || '').split(':');
+          const { data: row, error } = await supabase.from('assessments').insert({ ...WASSCE_TEMPLATE, sections: WASSCE_TEMPLATE.sections as never, title: title.trim(), created_by: user!.id, course_id: scope === 'course' ? id : null, class_id: scope === 'class' ? id : null }).select('id').single();
+          if (error) return toast.error('Could not create', error.message);
+          nav(`/teach/assessments/${row.id}`);
+        }}>Create & add questions</Button></>}>
+        <div className="space-y-4">
+          <Field label="Title"><Input value={title} placeholder="e.g. Integrated Science mock, Term 2" onChange={(e) => setTitle(e.target.value)} data-testid="mock-title" /></Field>
+          <Field label="For"><Select value={target} onChange={(e) => setTarget(e.target.value)}>{targets.options.map((o) => <option key={o.v} value={o.v}>{o.l}</option>)}</Select></Field>
+          <Alert tone="warning">Write your own questions or use ones you have permission to use. Do not copy WAEC past papers.</Alert>
+        </div>
+      </Dialog>
       <Dialog open={open} onOpenChange={setOpen} title="New assessment" footer={<><Button variant="outline" onClick={() => setOpen(false)}>Cancel</Button><Button disabled={title.trim().length < 2} onClick={async () => {
         const [scope, id] = (target || targets.options[0]?.v || '').split(':');
         const { data: row, error } = await supabase.from('assessments').insert({ title: title.trim(), kind, created_by: user!.id, course_id: scope === 'course' ? id : null, class_id: scope === 'class' ? id : null }).select('id').single();

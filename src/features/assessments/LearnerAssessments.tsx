@@ -79,6 +79,11 @@ export function AssessmentStart() {
           {a.instructions && <div><h2 className="font-bold">Instructions</h2><p className="mt-1 whitespace-pre-wrap text-ink-700">{a.instructions}</p></div>}
           <p className="text-sm text-ink-500">Your answers save automatically as you go, and are kept on your phone if the connection drops.</p>
           {integrityOn && canStart && <StudentNotice s={effectiveIntegrity(integDefaults, a.integrity as Partial<IntegritySettings> | null)} />}
+          {a.mock && <div className="space-y-2" data-testid="mock-start">
+            <p className="font-bold">Mock exam{a.sections?.length ? ` · ${a.sections.length} section${a.sections.length === 1 ? '' : 's'}` : ''}</p>
+            {a.sections && a.sections.length > 0 && <ul className="list-disc space-y-0.5 pl-5 text-sm text-ink-700">{a.sections.map((x, k) => <li key={k}>{x.title}{x.best ? ` · your best ${x.best} answers count` : ''}</li>)}</ul>}
+            <p className="text-sm text-ink-600">One attempt only. {a.results_release_at ? `Results open on ${fmtDateTime(a.results_release_at)}.` : 'Your teacher releases the results.'} If your connection drops, the exam pauses and the time you were offline is added back (up to 10 minutes).</p>
+          </div>}
           {a.duration_minutes && <Alert tone="warning">Once you start, the timer keeps running even if you close the page. Your attempt is submitted automatically when time runs out.</Alert>}
           {win === 'not_open' && <Alert tone="info">This assessment opens {fmtDateTime(a.opens_at)}.</Alert>}
           {win === 'closed' && <Alert tone="info">This assessment has closed.</Alert>}

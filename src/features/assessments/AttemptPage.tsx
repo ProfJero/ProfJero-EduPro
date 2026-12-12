@@ -11,12 +11,14 @@ import { useFeature } from '@/lib/features';
 import { FullscreenPrompt, HiddenQuestions, IntegrityTimeline, LeaveWarning, newId, useIntegrityRecorder, Watermark, type AttemptEvent, type AttemptIntegrity, type PendingEvent } from './integrity';
 import { PenaltyNote, type Penalty } from './penalties';
 import { HandInDialog, QuestionPanel, type PanelItem } from './QuizPages';
+import { mockGrade, sectionLetter, type AttemptSection, type SectionScore } from './mock';
 
 export type AttemptQuestion = {
   id: string; type: string; prompt: string; marks: number; options: { id: string; label: string }[];
   data: { left?: { id: string; text: string }[]; right?: { id: string; text: string }[]; items?: { id: string; text: string }[] };
   response: Record<string, unknown>; awarded_marks?: number | null; is_correct?: boolean | null; needs_manual?: boolean; feedback?: string | null; explanation?: string | null; answer_key?: Record<string, unknown> | null;
   /** 1.8b: answered and locked (one question at a time). */ locked?: boolean;
+  /** 2.6: the mock section this question is in (1-based). */ section?: number;
 };
 /** 1.8b: one question at a time — where the student is, and whether right/wrong is shown after each answer. */
 export type Delivery = { mode: 'one_at_a_time'; feedback: boolean; current: number; total: number; credit_seconds: number };
@@ -26,11 +28,13 @@ type AnswerResult = { closed: boolean; submitted?: boolean; message?: string | n
 /** An answer the student submitted that hasn't reached the server yet (kept on the phone). */
 type QueuedAnswer = { qid: string; response: Record<string, unknown>; since: number | null };
 export type AttemptPayload = {
-  attempt: { id: string; status: string; attempt_no: number; started_at: string; deadline_at: string | null; submitted_at: string | null; auto_submitted: boolean; user_id: string; learner_name: string; not_counted?: boolean; void?: boolean; auto_reason?: 'leave_limit' | null };
+  attempt: { id: string; status: string; attempt_no: number; started_at: string; deadline_at: string | null; submitted_at: string | null; auto_submitted: boolean; user_id: string; learner_name: string; not_counted?: boolean; void?: boolean; auto_reason?: 'leave_limit' | null;
+    /** 2.6: offline time already added back to a mock's timer (seconds, max 600). */ credit_seconds?: number };
   assessment: { id: string; title: string; instructions: string; kind: string; pass_mark_pct: number; max_attempts: number; closes_at: string | null; results_visibility: string; course_id: string | null; class_id: string | null;
-    /** 1.8e: questions per page (0 = all), present only while quiz pages are switched on. */ questions_per_page?: number };
+    /** 1.8e: questions per page (0 = all), present only while quiz pages are switched on. */ questions_per_page?: number;
+    /** 2.6 mock exams */ mock?: boolean; results_release_at?: string | null; sections?: AttemptSection[] };
   server_now: string; released: boolean; is_manager: boolean; questions: AttemptQuestion[];
-  result: { score: number; max_score: number; percentage: number; passed: boolean; pending_manual: boolean; not_counted?: boolean; raw_score?: number | null } | null;
+  result: { score: number; max_score: number; percentage: number; passed: boolean; pending_manual: boolean; not_counted?: boolean; raw_score?: number | null; sections?: SectionScore[] | null } | null;
   /** 1.8d: penalties on this attempt (the student's own; managers also see undone ones). */
   penalties?: Penalty[];
   /** 1.8a: the student's own settings and leave count (only while quiz integrity is on). */
@@ -40,13 +44,26 @@ export type AttemptPayload = {
   /** 1.8b: present only while a one-question-at-a-time attempt is in progress. */
   delivery?: Delivery;
 };
-type SaveResult = { saved_at: string; leaves: number; flags: number; closed: boolean; submitted: boolean; message: string | null };
+type SaveResult = { saved_at: string; leaves: number; flags: number; closed: boolean; submitted: boolean; message: string | null;
+  /** 2.6 mocks: the timer after offline time was added back. */ deadline_at?: string | null; credit_seconds?: number; added_seconds?: number };
+/** 2.6: when the phone lost the connection during a mock (kept so a reload still claims the time). */
+const offlineKey = (attemptId: string) => `pje:offline:${attemptId}`;
 
 export function useAttempt(attemptId?: string) {
   return useQuery({
     queryKey: ['attempt', attemptId],
     enabled: Boolean(attemptId),
-    queryFn: async () => unwrap(await supabase.rpc('get_attempt', { p_attempt: attemptId! })) as unknown as AttemptPayload,
+    queryFn: async () => {
+      // 2.6: the page was closed or reloaded during a connection problem in a mock: claim the offline time first,
+      // so the attempt isn't handed in as late before the answers kept on this phone are sent.
+      let since: number | null = null;
+      try { since = Number(localStorage.getItem(offlineKey(attemptId!))) || null; } catch { /* ignore */ }
+      if (since) {
+        const { error } = await supabase.rpc('save_progress', { p_attempt: attemptId!, p_answers: {} as never, p_events: [] as never, p_offline_seconds: Math.round((Date.now() - since) / 1000) });
+        if (!error) { try { localStorage.removeItem(offlineKey(attemptId!)); } catch { /* ignore */ } }
+      }
+      return unwrap(await supabase.rpc('get_attempt', { p_attempt: attemptId! })) as unknown as AttemptPayload;
+    },
     refetchOnWindowFocus: false,
   });
 }
@@ -97,6 +114,19 @@ function TakeAttempt({ payload }: { payload: AttemptPayload }) {
   const [deadlineIso, setDeadlineIso] = useState(attempt.deadline_at);
   const deadline = deadlineIso ? new Date(deadlineIso).getTime() : null;
   const [left, setLeft] = useState<number | null>(deadline ? deadline - (Date.now() + skew) : null);
+  // 2.6: mocks shown all at once or in pages. While the connection is lost the questions are covered and the timer
+  // pauses; the server adds the offline time back when the phone reconnects (max 10 minutes per attempt).
+  const mockCredit = Boolean(assessment.mock) && !one && attempt.deadline_at != null;
+  const [creditUsed, setCreditUsed] = useState(attempt.credit_seconds ?? 0);
+  const creditSince = useRef<number | null>((() => { try { return Number(localStorage.getItem(offlineKey(attempt.id))) || null; } catch { return null; } })());
+  const [offlineAt, setOfflineAt] = useState<number | null>(creditSince.current);
+  const markOffline = () => {
+    if (!mockCredit || creditSince.current != null) return;
+    creditSince.current = Date.now(); setOfflineAt(creditSince.current);
+    try { localStorage.setItem(offlineKey(attempt.id), String(creditSince.current)); } catch { /* ignore */ }
+  };
+  const paused = mockCredit && offlineAt != null && creditUsed + (Date.now() - offlineAt) / 1000 < 600;
+  const pausedRef = useRef(paused); pausedRef.current = paused;
 
   // Phase 0.4: answers are kept on the phone and sent in batches — every 5 changed answers,
   // on question change, when the page is hidden and on submit. The server timer stays in charge.
@@ -137,11 +167,14 @@ function TakeAttempt({ payload }: { payload: AttemptPayload }) {
     if (sending.current) await sending.current;
     const batch = pending.current;
     const evs = events.current.slice(0, 50);
-    if (!Object.keys(batch).length && !evs.length) return;
+    const since = creditSince.current;
+    const off = since != null ? Math.round((Date.now() - since) / 1000) : 0;
+    if (!Object.keys(batch).length && !evs.length && since == null) return;
     pending.current = {};
     setSaveState('saving');
     sending.current = (async () => {
-      const { data, error } = await supabase.rpc('save_progress', { p_attempt: attempt.id, p_answers: batch as never, p_events: evs as never });
+      const { data, error } = await supabase.rpc('save_progress', { p_attempt: attempt.id, p_answers: batch as never, p_events: evs as never, p_offline_seconds: off });
+      if (error && !error.code) markOffline();
       if (error) {
         pending.current = { ...batch, ...pending.current }; // keep for the next try
         persist();
@@ -155,6 +188,13 @@ function TakeAttempt({ payload }: { payload: AttemptPayload }) {
       persistEvents();
       if (navigator.onLine) endOffline();
       const r = data as unknown as SaveResult;
+      if (since != null && creditSince.current === since) {
+        creditSince.current = null; setOfflineAt(null);
+        try { localStorage.removeItem(offlineKey(attempt.id)); } catch { /* ignore */ }
+      }
+      if (r.deadline_at !== undefined) setDeadlineIso(r.deadline_at);
+      if (r.credit_seconds != null) setCreditUsed(r.credit_seconds);
+      if (r.added_seconds) toast.info('Time added back', `${fmtLeft(r.added_seconds * 1000)} for the time you were offline.`);
       if (integ) setLeaves(r.leaves);
       if (r.closed) {
         toast.info(r.submitted ? 'Quiz submitted' : 'Attempt submitted', r.message ?? undefined);
@@ -299,10 +339,10 @@ function TakeAttempt({ payload }: { payload: AttemptPayload }) {
     // Back online: send what was kept on the phone straight away.
     // The connection-lost note is recorded here too, so it is kept even when no answers were waiting to be sent.
     const onOnline = () => { setOnline(true); void sendAnswerRef.current(); endOffline(); void flushAll(); };
-    const onOffline = () => { setOnline(false); if (offlineSince.current == null) offlineSince.current = Date.now(); };
+    const onOffline = () => { setOnline(false); if (offlineSince.current == null) offlineSince.current = Date.now(); markOffline(); };
     const safety = setInterval(() => {
       if (queued.current) void sendAnswerRef.current();
-      if (Object.keys(pending.current).length || events.current.length) void flushAll();
+      if (Object.keys(pending.current).length || events.current.length || creditSince.current != null) void flushAll();
     }, 60_000);
     document.addEventListener('visibilitychange', onHide);
     window.addEventListener('pagehide', onPageHide);
@@ -352,7 +392,7 @@ function TakeAttempt({ payload }: { payload: AttemptPayload }) {
     const t = setInterval(() => {
       const ms = deadline - (Date.now() + skew);
       setLeft(ms);
-      if (ms <= 0) {
+      if (ms <= 0 && !pausedRef.current) {
         clearInterval(t);
         void submit(true);
       }
@@ -398,14 +438,20 @@ function TakeAttempt({ payload }: { payload: AttemptPayload }) {
           <div className="min-w-0"><p className="truncate font-bold text-ink-900">{assessment.title}</p><p className="text-xs text-ink-500">Attempt {attempt.attempt_no} · {paged ? `Page ${page + 1} of ${pageCount} · ${questions.length - unanswered} of ${questions.length} answered` : feedback ? `Question ${i} of ${total} · your result` : i < total ? `Question ${i + 1} of ${total}` : `All ${total} answered`}</p></div>
           <div className="flex items-center gap-3">
             <span className="text-xs font-medium text-ink-500" aria-live="polite">{saveState === 'saving' ? <><Loader2 className="mr-1 inline h-3 w-3 animate-spin" />Saving</> : saveState === 'saved' ? <><Save className="mr-1 inline h-3 w-3" />Saved</> : saveState === 'error' ? <span className="text-red-600">Not saved — retrying</span> : null}</span>
-            {left != null && <span role="timer" aria-label="Time remaining" className={cn('inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-mono text-sm font-bold', left < 60_000 ? 'bg-red-50 text-red-700' : left < 300_000 ? 'bg-sun-50 text-sun-700' : 'bg-ink-100 text-ink-800')}><Clock className="h-4 w-4" />{fmtLeft(left)}</span>}
+            {left != null && <span role="timer" aria-label="Time remaining" className={cn('inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-mono text-sm font-bold', left < 60_000 ? 'bg-red-50 text-red-700' : left < 300_000 ? 'bg-sun-50 text-sun-700' : 'bg-ink-100 text-ink-800')}><Clock className="h-4 w-4" />{paused ? 'Paused' : fmtLeft(left)}</span>}
             {paged && <Button size="sm" variant="outline" className="lg:hidden" onClick={() => setPanelOpen(true)} data-testid="open-question-panel">Questions</Button>}
             <Button size="sm" onClick={() => setConfirm(true)}>Submit</Button>
           </div>
         </div>
       </div>
 
-      {(!online || saveState === 'error') && sendState !== 'waiting' && (
+      {paused && (
+        <Alert tone="warning" className="mb-4" title="Connection lost — your exam is paused">
+          <span data-testid="mock-paused">Your answers are kept on this phone. The questions come back as soon as you’re online again, and the time you were offline is added back to your timer (up to 10 minutes in total).</span>
+          <div className="mt-2"><Button size="sm" variant="outline" onClick={() => void flushAll()} data-testid="mock-retry">Try again now</Button></div>
+        </Alert>
+      )}
+      {!paused && (!online || saveState === 'error') && sendState !== 'waiting' && (
         <Alert tone="warning" className="mb-4" title={online ? 'Saving is not working right now' : 'You are offline'}>
           <span data-testid="offline-note">Your answers are kept on this phone and sent automatically when the connection returns. Keep this page open if you can; if it closes, open the quiz again on this phone.</span>
         </Alert>
@@ -434,6 +480,7 @@ function TakeAttempt({ payload }: { payload: AttemptPayload }) {
               </div>
             ) : i < total && questions[i] ? (() => { const cq = questions[i]; return (
               <>
+                <SectionHead sections={assessment.sections} questions={questions} n={i} />
                 <p className="text-xs font-bold uppercase tracking-wider text-brand-600" data-testid="question-of">Question {i + 1} of {total} · {Number(cq.marks)} mark{Number(cq.marks) === 1 ? '' : 's'}</p>
                 <h2 id={`q-${cq.id}`} className="whitespace-pre-wrap text-lg font-semibold text-ink-900">{cq.prompt}</h2>
                 <QuestionInput q={cq} value={answers[cq.id] ?? {}} readOnly={sendState !== 'idle'} onChange={(v) => setAnswer(cq.id, v)} />
@@ -461,13 +508,14 @@ function TakeAttempt({ payload }: { payload: AttemptPayload }) {
       ) : paged ? (
       <div className="grid gap-6 lg:grid-cols-[1fr_15rem]" data-testid="quiz-pages">
         <div className="min-w-0 space-y-4">
-          {rec.away ? <Card><HiddenQuestions /></Card> : pageQs.map((qq, k) => {
+          {paused ? <Card><CardBody><p className="py-8 text-center text-sm text-ink-500">Questions are hidden until you’re back online.</p></CardBody></Card> : rec.away ? <Card><HiddenQuestions /></Card> : pageQs.map((qq, k) => {
             const n = page * perPage + k;
             const isMarked = marked.has(qq.id);
             return (
               <Card key={qq.id} id={`qcard-${qq.id}`} tabIndex={-1} className={cn('relative scroll-mt-36 overflow-hidden outline-none', integ?.block_copy && 'pje-protect', isMarked && 'border-sun-500')}>
                 {integ?.watermark && <Watermark name={attempt.learner_name} />}
                 <CardBody className="space-y-4">
+                  <SectionHead sections={assessment.sections} questions={questions} n={n} />
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <p className="text-xs font-bold uppercase tracking-wider text-brand-600">Question {n + 1} of {questions.length} · {Number(qq.marks)} mark{Number(qq.marks) === 1 ? '' : 's'}</p>
                     <button type="button" onClick={() => toggleMarked(qq.id)} aria-pressed={isMarked} data-testid="mark-for-review"
@@ -496,7 +544,8 @@ function TakeAttempt({ payload }: { payload: AttemptPayload }) {
       <div className="grid gap-6 lg:grid-cols-[1fr_14rem]">
         <Card className={cn('relative overflow-hidden', integ?.block_copy && 'pje-protect')}>
           {integ?.watermark && <Watermark name={attempt.learner_name} />}
-          {rec.away ? <HiddenQuestions /> : <CardBody className="space-y-5">
+          {paused ? <CardBody><p className="py-8 text-center text-sm text-ink-500">Questions are hidden until you’re back online.</p></CardBody> : rec.away ? <HiddenQuestions /> : <CardBody className="space-y-5">
+            <SectionHead sections={assessment.sections} questions={questions} n={i} />
             <div className="flex items-start justify-between gap-3">
               <p className="text-xs font-bold uppercase tracking-wider text-brand-600">Question {i + 1} · {Number(q.marks)} mark{Number(q.marks) === 1 ? '' : 's'}</p>
               <button onClick={() => setFlags((f) => { const n = new Set(f); if (n.has(q.id)) n.delete(q.id); else n.add(q.id); return n; })} className={cn('inline-flex items-center gap-1 text-xs font-semibold', flags.has(q.id) ? 'text-sun-700' : 'text-ink-400 hover:text-ink-700')} aria-pressed={flags.has(q.id)}><Flag className="h-3.5 w-3.5" />{flags.has(q.id) ? 'Flagged' : 'Flag for review'}</button>
@@ -536,6 +585,22 @@ function TakeAttempt({ payload }: { payload: AttemptPayload }) {
           : unanswered ? `You have ${unanswered} unanswered question${unanswered === 1 ? '' : 's'}. You cannot change answers after submitting.` : 'You cannot change your answers after submitting.'} />
       <ConfirmDialog open={blankAsk} onOpenChange={setBlankAsk} title="Leave this question blank?" description="You can’t come back to it." confirmLabel="Leave it blank"
         onConfirm={() => submitAnswer(true)} />
+    </div>
+  );
+}
+
+/** 2.6: a mock section's title and instructions, above the first question of each section. */
+function SectionHead({ sections, questions, n }: { sections?: AttemptSection[]; questions: AttemptQuestion[]; n: number }) {
+  if (!sections?.length) return null;
+  const sec = questions[n]?.section ?? 1;
+  if (n > 0 && (questions[n - 1]?.section ?? 1) === sec) return null;
+  const s = sections.find((x) => x.section === sec);
+  if (!s) return null;
+  return (
+    <div className="rounded-xl border border-brand-200 bg-brand-50 p-3" data-testid="section-head">
+      <p className="font-bold text-brand-800">{s.title}</p>
+      <p className="text-xs text-brand-700">{s.count} question{s.count === 1 ? '' : 's'}{s.best ? ` · your best ${s.best} count` : ''}</p>
+      {s.instructions && <p className="mt-1 whitespace-pre-wrap text-sm text-ink-700">{s.instructions}</p>}
     </div>
   );
 }
@@ -664,7 +729,7 @@ export function AttemptReview({ payload, back, grader }: { payload: AttemptPaylo
       {attempt.void && <Alert tone="info" title="Closed by your teacher">This attempt was closed without a score.</Alert>}
       {activePenalties.length > 0 && <Alert tone="error" title={payload.is_manager ? 'Penalties on this attempt' : 'Your teacher gave a penalty on this attempt'}><PenaltyNote penalties={activePenalties} /></Alert>}
       {!released ? (
-        <Alert tone="info" title="Submitted — results not released yet">{assessment.results_visibility === 'after_close' ? `Results are released after the assessment closes${assessment.closes_at ? ` (${fmtDateTime(assessment.closes_at)})` : ''}.` : 'Your teacher will release results after marking.'}</Alert>
+        <Alert tone="info" title="Submitted — results not released yet">{assessment.results_release_at ? <span data-testid="results-on">Results open on {fmtDateTime(assessment.results_release_at)}.</span> : assessment.results_visibility === 'after_close' ? `Results are released after the assessment closes${assessment.closes_at ? ` (${fmtDateTime(assessment.closes_at)})` : ''}.` : 'Your teacher will release results after marking.'}</Alert>
       ) : result && (
         <Card className={cn('overflow-hidden', result.passed ? 'ring-2 ring-growth-500/30' : '')}>
           <CardBody className="flex flex-wrap items-center gap-6">
@@ -672,6 +737,10 @@ export function AttemptReview({ payload, back, grader }: { payload: AttemptPaylo
             <div>
               <p className="text-xl font-extrabold">{result.pending_manual ? 'Awaiting teacher marking' : result.passed ? 'Passed 🎉' : 'Not passed yet'}</p>
               <p className="text-ink-600">Score {Number(result.score)} / {Number(result.max_score)} · pass mark {Number(assessment.pass_mark_pct)}%</p>
+              {assessment.mock && !result.pending_manual && !result.not_counted && mockGrade(Number(result.percentage)) && <p className="mt-1 font-bold text-ink-900" data-testid="mock-grade">Mock grade: {mockGrade(Number(result.percentage))!.grade}</p>}
+              {result.sections && result.sections.length > 0 && <ul className="mt-2 flex flex-wrap gap-2" data-testid="section-scores">{result.sections.map((x) => (
+                <li key={x.section}><Badge tone="neutral">{assessment.sections?.find((y) => y.section === x.section)?.title ?? `Section ${sectionLetter(x.section)}`}: {Number(x.score)} / {Number(x.max)}</Badge></li>
+              ))}</ul>}
               {result.raw_score != null && (result.pending_manual
                 ? <p className="text-sm text-red-700" data-testid="raw-score">The penalty will be taken off once your teacher has marked every answer</p>
                 : <p className="text-sm text-red-700" data-testid="raw-score">Marked {Number(result.raw_score)} / {Number(result.max_score)} before the penalty</p>)}

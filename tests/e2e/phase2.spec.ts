@@ -320,3 +320,74 @@ test('2.5 Question analytics: per-question results, who chose what, first/best a
     await db.end();
   }
 });
+
+test('2.6 Mock exams: the WASSCE template, sections with their own pool, the exam pauses offline and gives the time back, Mock grade on the release date', async ({ browser }) => {
+  test.setTimeout(150_000);
+  const pg = (await import('pg')).default;
+  const db = new pg.Client({ connectionString: process.env.DB_URL ?? 'postgresql://postgres:postgres@127.0.0.1:54322/postgres' });
+  await db.connect();
+  const CLASS = '00000000-0000-4000-c000-000000000010'; const TEACHER = '00000000-0000-4000-a000-000000000006';
+  const id = (k: string, i: number) => `00000000-0000-4000-${k}-0000000028${String(i).padStart(2, '0')}`;
+  const BANK = id('e000', 0);
+  await db.query(`insert into public.question_banks (id, title, owner_id, school_id) values ($1, 'E2E mock bank', $2, '00000000-0000-4000-b000-000000000001') on conflict do nothing`, [BANK, TEACHER]);
+  for (let i = 1; i <= 5; i++) {
+    await db.query(`insert into public.questions (id, bank_id, type, prompt) values ($1, $2, 'multiple_choice', $3) on conflict do nothing`, [id('e100', i), BANK, `Mock Q${i}: pick Yes`]);
+    await db.query(`insert into public.question_options (id, question_id, label, position) values ($1, $3, 'Yes', 0), ($2, $3, 'No', 1) on conflict do nothing`, [id('e200', i), id('e201', i), id('e100', i)]);
+    await db.query(`insert into public.question_answer_keys (question_id, answer) values ($1, $2) on conflict do nothing`, [id('e100', i), { correct: [id('e200', i)] }]);
+  }
+  await db.query(`update public.platform_settings set value = 'true' where key = 'features.mock_exams'`);
+  let MOCK = '';
+  try {
+    // Teacher: the template sets up the exam; it has no questions.
+    const { page: t, ctx: tc } = await asUser(browser, 'schoolteacher@profjero.test');
+    await t.goto('/teach/assessments');
+    await t.getByTestId('new-mock').click();
+    await expect(t.getByText('Do not copy WAEC past papers.')).toBeVisible();
+    await t.getByTestId('mock-title').fill('E2E Science mock');
+    await t.getByRole('dialog').getByRole('combobox').selectOption(`class:${CLASS}`);
+    await t.getByTestId('create-mock').click();
+    await expect(t).toHaveURL(/\/teach\/assessments\/[0-9a-f-]{36}/);
+    MOCK = t.url().match(/assessments\/([0-9a-f-]{36})/)![1];
+    const a = (await db.query(`select kind, mock, max_attempts, duration_minutes, results_visibility, sections, (select count(*) from public.assessment_questions where assessment_id = $1) n from public.assessments where id = $1`, [MOCK])).rows[0];
+    expect([a.kind, a.mock, a.max_attempts, a.duration_minutes, a.results_visibility, Number(a.n)]).toEqual(['exam', true, 1, 180, 'manual', 0]);
+    expect(a.sections.map((s: { title: string; pool_size: number | null; best: number | null }) => [s.title, s.pool_size, s.best])).toEqual([['Section A: Objective', 40, null], ['Section B: Theory', null, 4]]);
+    await tc.close();
+    // Questions: Section A draws 2 of 3; Section B has 2, the best 1 counts. Results open tomorrow.
+    await db.query(`update public.assessments set sections = $2, status = 'published', results_release_at = now() + interval '1 day' where id = $1`,
+      [MOCK, JSON.stringify([{ title: 'Section A: Objective', instructions: 'Answer all.', pool_size: 2 }, { title: 'Section B: Short answers', instructions: 'Answer any 1.', best: 1 }])]);
+    for (let i = 1; i <= 5; i++) await db.query(`insert into public.assessment_questions (assessment_id, question_id, position, section) values ($1, $2, $3, $4)`, [MOCK, id('e100', i), i, i <= 3 ? 1 : 2]);
+
+    const { page: l, ctx: lc } = await asUser(browser, 'student@profjero.test');
+    await l.goto(`/learn/assessments/${MOCK}`);
+    await expect(l.getByTestId('mock-start')).toContainText('your best 1 answers count');
+    await l.getByRole('button', { name: 'Start assessment' }).click();
+    await expect(l.getByTestId('section-head')).toContainText('Section A: Objective');
+    await expect(l.getByTestId('section-head')).toContainText('2 questions');
+    await l.getByRole('radio', { name: 'Yes', exact: true }).check();
+    // The connection drops: the questions are covered and the timer pauses.
+    await lc.setOffline(true);
+    await expect(l.getByTestId('mock-paused')).toBeVisible();
+    await expect(l.getByRole('timer')).toHaveText('Paused');
+    await l.waitForTimeout(7000);
+    await lc.setOffline(false);
+    await expect(l.getByTestId('mock-paused')).toHaveCount(0);
+    await toast(l, 'Time added back');
+    const tr = (await db.query(`select offline_credit_seconds c from public.assessment_attempts where assessment_id = $1`, [MOCK])).rows[0];
+    expect(tr.c).toBeGreaterThanOrEqual(5);
+    for (let k = 1; k < 4; k++) { await l.getByRole('button', { name: 'Next' }).click(); await l.getByRole('radio', { name: k === 3 ? 'No' : 'Yes', exact: true }).check(); if (k === 2) await expect(l.getByTestId('section-head')).toContainText('Section B: Short answers'); }
+    await l.getByRole('button', { name: 'Review & submit' }).click();
+    await l.getByRole('button', { name: 'Submit now' }).click();
+    await expect(l.getByTestId('results-on')).toBeVisible();
+    // The release date arrives: results open by themselves, with the Mock grade and section subtotals.
+    await db.query(`update public.assessments set results_release_at = now() - interval '1 minute' where id = $1`, [MOCK]);
+    await l.reload();
+    await expect(l.getByTestId('mock-grade')).toHaveText('Mock grade: A1');
+    await expect(l.getByTestId('section-scores')).toContainText('Section A: Objective: 2 / 2');
+    await expect(l.getByTestId('section-scores')).toContainText('Section B: Short answers: 1 / 1');
+    await lc.close();
+  } finally {
+    await db.query(`update public.platform_settings set value = 'false' where key = 'features.mock_exams'`);
+    if (MOCK) await db.query(`delete from public.assessments where id = $1`, [MOCK]);
+    await db.end();
+  }
+});

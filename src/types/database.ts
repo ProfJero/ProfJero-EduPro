@@ -251,14 +251,14 @@ isOneToOne: false
                   ]
                 },"assessment_questions": {
                   Row: {
-                    "assessment_id": string,"marks_override": number | null,"position": number,"question_id": string
+                    "assessment_id": string,"marks_override": number | null,"position": number,"question_id": string,"section": number | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "assessment_id": string,"marks_override"?: number | null,"position"?: number,"question_id": string
+                    "assessment_id": string,"marks_override"?: number | null,"position"?: number,"question_id": string,"section"?: number | null
                   }
                   Update: {
-                    "assessment_id"?: string,"marks_override"?: number | null,"position"?: number,"question_id"?: string
+                    "assessment_id"?: string,"marks_override"?: number | null,"position"?: number,"question_id"?: string,"section"?: number | null
                   }
                   Relationships: [
                     {
@@ -277,14 +277,14 @@ isOneToOne: false
                   ]
                 },"assessment_results": {
                   Row: {
-                    "assessment_id": string,"attempt_id": string,"graded_at": string,"max_score": number,"passed": boolean,"pending_manual": boolean,"percentage": number,"raw_score": number | null,"score": number,"user_id": string
+                    "assessment_id": string,"attempt_id": string,"graded_at": string,"max_score": number,"passed": boolean,"pending_manual": boolean,"percentage": number,"raw_score": number | null,"score": number,"section_scores": Json | null,"user_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "assessment_id": string,"attempt_id": string,"graded_at"?: string,"max_score"?: number,"passed"?: boolean,"pending_manual"?: boolean,"percentage"?: number,"raw_score"?: number | null,"score"?: number,"user_id": string
+                    "assessment_id": string,"attempt_id": string,"graded_at"?: string,"max_score"?: number,"passed"?: boolean,"pending_manual"?: boolean,"percentage"?: number,"raw_score"?: number | null,"score"?: number,"section_scores"?: Json | null,"user_id": string
                   }
                   Update: {
-                    "assessment_id"?: string,"attempt_id"?: string,"graded_at"?: string,"max_score"?: number,"passed"?: boolean,"pending_manual"?: boolean,"percentage"?: number,"raw_score"?: number | null,"score"?: number,"user_id"?: string
+                    "assessment_id"?: string,"attempt_id"?: string,"graded_at"?: string,"max_score"?: number,"passed"?: boolean,"pending_manual"?: boolean,"percentage"?: number,"raw_score"?: number | null,"score"?: number,"section_scores"?: Json | null,"user_id"?: string
                   }
                   Relationships: [
                     {
@@ -303,14 +303,14 @@ isOneToOne: true
                   ]
                 },"assessments": {
                   Row: {
-                    "alert_teachers": boolean,"class_id": string | null,"closes_at": string | null,"course_id": string | null,"created_at": string,"created_by": string,"duration_minutes": number | null,"id": string,"instructions": string,"integrity": NonNullable<Json>,"kind": string,"max_attempts": number,"opens_at": string | null,"pass_mark_pct": number,"questions_per_page": number,"results_released": boolean,"results_visibility": Database["public"]['Enums']["results_visibility"],"show_correct_answers": boolean,"shuffle_options": boolean,"shuffle_questions": boolean,"status": Database["public"]['Enums']["content_status"],"title": string,"updated_at": string,"use_for_revision": boolean | null,"weight": number
+                    "alert_teachers": boolean,"class_id": string | null,"closes_at": string | null,"course_id": string | null,"created_at": string,"created_by": string,"duration_minutes": number | null,"id": string,"instructions": string,"integrity": NonNullable<Json>,"kind": string,"max_attempts": number,"mock": boolean,"opens_at": string | null,"pass_mark_pct": number,"questions_per_page": number,"results_release_at": string | null,"results_released": boolean,"results_visibility": Database["public"]['Enums']["results_visibility"],"sections": NonNullable<Json>,"show_correct_answers": boolean,"shuffle_options": boolean,"shuffle_questions": boolean,"status": Database["public"]['Enums']["content_status"],"title": string,"updated_at": string,"use_for_revision": boolean | null,"weight": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "alert_teachers"?: boolean,"class_id"?: string | null,"closes_at"?: string | null,"course_id"?: string | null,"created_at"?: string,"created_by": string,"duration_minutes"?: number | null,"id"?: string,"instructions"?: string,"integrity"?: NonNullable<Json>,"kind"?: string,"max_attempts"?: number,"opens_at"?: string | null,"pass_mark_pct"?: number,"questions_per_page"?: number,"results_released"?: boolean,"results_visibility"?: Database["public"]['Enums']["results_visibility"],"show_correct_answers"?: boolean,"shuffle_options"?: boolean,"shuffle_questions"?: boolean,"status"?: Database["public"]['Enums']["content_status"],"title": string,"updated_at"?: string,"use_for_revision"?: boolean | null,"weight"?: number
+                    "alert_teachers"?: boolean,"class_id"?: string | null,"closes_at"?: string | null,"course_id"?: string | null,"created_at"?: string,"created_by": string,"duration_minutes"?: number | null,"id"?: string,"instructions"?: string,"integrity"?: NonNullable<Json>,"kind"?: string,"max_attempts"?: number,"mock"?: boolean,"opens_at"?: string | null,"pass_mark_pct"?: number,"questions_per_page"?: number,"results_release_at"?: string | null,"results_released"?: boolean,"results_visibility"?: Database["public"]['Enums']["results_visibility"],"sections"?: NonNullable<Json>,"show_correct_answers"?: boolean,"shuffle_options"?: boolean,"shuffle_questions"?: boolean,"status"?: Database["public"]['Enums']["content_status"],"title": string,"updated_at"?: string,"use_for_revision"?: boolean | null,"weight"?: number
                   }
                   Update: {
-                    "alert_teachers"?: boolean,"class_id"?: string | null,"closes_at"?: string | null,"course_id"?: string | null,"created_at"?: string,"created_by"?: string,"duration_minutes"?: number | null,"id"?: string,"instructions"?: string,"integrity"?: NonNullable<Json>,"kind"?: string,"max_attempts"?: number,"opens_at"?: string | null,"pass_mark_pct"?: number,"questions_per_page"?: number,"results_released"?: boolean,"results_visibility"?: Database["public"]['Enums']["results_visibility"],"show_correct_answers"?: boolean,"shuffle_options"?: boolean,"shuffle_questions"?: boolean,"status"?: Database["public"]['Enums']["content_status"],"title"?: string,"updated_at"?: string,"use_for_revision"?: boolean | null,"weight"?: number
+                    "alert_teachers"?: boolean,"class_id"?: string | null,"closes_at"?: string | null,"course_id"?: string | null,"created_at"?: string,"created_by"?: string,"duration_minutes"?: number | null,"id"?: string,"instructions"?: string,"integrity"?: NonNullable<Json>,"kind"?: string,"max_attempts"?: number,"mock"?: boolean,"opens_at"?: string | null,"pass_mark_pct"?: number,"questions_per_page"?: number,"results_release_at"?: string | null,"results_released"?: boolean,"results_visibility"?: Database["public"]['Enums']["results_visibility"],"sections"?: NonNullable<Json>,"show_correct_answers"?: boolean,"shuffle_options"?: boolean,"shuffle_questions"?: boolean,"status"?: Database["public"]['Enums']["content_status"],"title"?: string,"updated_at"?: string,"use_for_revision"?: boolean | null,"weight"?: number
                   }
                   Relationships: [
                     {
@@ -2772,6 +2772,9 @@ isOneToOne: false
 "push_prune":
 { Args: { "p_endpoints": (string)[],"p_secret": string }; Returns: number
                            },
+"question_analytics":
+{ Args: { "p_assessment": string,"p_mode"?: string }; Returns: Json
+                           },
 "regenerate_join_code":
 { Args: { "p_class": string }; Returns: string
                            },
@@ -2835,7 +2838,7 @@ isOneToOne: false
 { Args: { "p_blocks": Json,"p_lesson": string,"p_revision_note"?: string,"p_summary": string,"p_title": string }; Returns: string
                            },
 "save_progress":
-{ Args: { "p_answers"?: Json,"p_attempt": string,"p_events"?: Json }; Returns: Json
+{ Args: { "p_answers"?: Json,"p_attempt": string,"p_events"?: Json,"p_offline_seconds"?: number }; Returns: Json
                            },
 "save_question":
 { Args: { "p": Json,"p_bank": string,"p_question": string }; Returns: string
