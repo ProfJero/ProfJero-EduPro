@@ -97,7 +97,7 @@ test('held after the close time while an extended deadline or a running attempt 
   assert.equal(await tick(), 0, 'each student is collected once');
 });
 
-test('a question reused in another open quiz, or in a daily challenge not yet closed, is held back', async () => {
+test('a question reused in another open quiz, or in a daily challenge open right now, is held back', async () => {
   await sw(true);
   await db.query(`insert into public.assessments (id, title, kind, class_id, created_by, status, closes_at) values ($1, 'Revision quiz B', 'quiz', $2, $3, 'published', now() + interval '2 days')`, [QUIZ_B, CLASS, TEACHER]);
   await db.query(`insert into public.assessment_questions (assessment_id, question_id) values ($1, $2)`, [QUIZ_B, Q[0]]);
@@ -105,11 +105,16 @@ test('a question reused in another open quiz, or in a daily challenge not yet cl
   assert.deepEqual(ids, [Q[2]], 'Q1 is in quiz B, still open');
   denied(await kofi.rpc('revision_answer', { p_question: Q[0], p_response: pick(1) }));
   await db.query(`delete from public.assessment_questions where assessment_id = $1`, [QUIZ_B]);
-  // a challenge scheduled for tomorrow uses Q3
+  // a challenge booked for tomorrow does not hold them back
   await db.query(`insert into public.daily_challenges (class_id, title, day, opens_at, closes_at, question_ids, created_by)
-    values ($1, 'Tomorrow', private.accra_today() + 1, now() + interval '1 day', now() + interval '1 day 2 hours', $2, $3)`, [CLASS, [Q[2], Q[3], Q[1], Q[0], Q[2]].slice(0, 4).concat([Q[3]]), TEACHER]);
+    values ($1, 'Tomorrow', private.accra_today() + 1, now() + interval '1 day', now() + interval '1 day 2 hours', $2, $3)`, [CLASS, [Q[2], Q[3], Q[1], Q[0], Q[3]], TEACHER]);
   ids = ok(await kofi.rpc('revision_today')).questions.map((q) => q.id);
-  assert.deepEqual(ids, [], 'both are in tomorrow’s challenge');
+  assert.deepEqual(ids.sort(), [Q[0], Q[2]].sort(), 'tomorrow’s challenge is not open yet');
+  // ...but a challenge that is open right now does
+  await db.query(`update public.daily_challenges set opens_at = now() - interval '1 minute', closes_at = now() + interval '1 hour' where title = 'Tomorrow'`);
+  ids = ok(await kofi.rpc('revision_today')).questions.map((q) => q.id);
+  assert.deepEqual(ids, [], 'both are in a challenge classmates can take now');
+  denied(await kofi.rpc('revision_answer', { p_question: Q[2], p_response: pick(3) }));
   await db.query(`delete from public.daily_challenges where title = 'Tomorrow'`);
   ids = ok(await kofi.rpc('revision_today')).questions.map((q) => q.id);
   assert.deepEqual(ids.sort(), [Q[0], Q[2]].sort());
