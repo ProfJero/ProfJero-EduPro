@@ -6,12 +6,14 @@ import { ListenButton } from '@/components/ListenButton';
 import { supabase } from '@/lib/supabase';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/features/authentication/AuthProvider';
-import { fmt, noteWhere, type Note } from './notes';
+import { rememberedOn } from '@/lib/features';
+import { offlineCopy } from '@/lib/offline/store';
+import { fmt, noteWhere, openNoteDrafts, saveNoteSynced, type Note, type NoteDraft } from './notes';
 
 /** Save after this long without typing (not on every keystroke). */
 export const AUTOSAVE_MS = 10_000;
 type Status = 'saved' | 'dirty' | 'saving' | 'offline' | 'error' | 'empty';
-type Draft = { title: string; body: string; at: number };
+type Draft = NoteDraft;
 
 function readDraft(key: string): Draft | null {
   try { const d = JSON.parse(localStorage.getItem(key) ?? 'null') as Draft | null; return d && typeof d.body === 'string' ? d : null; } catch { return null; }
@@ -48,6 +50,12 @@ export function NoteEditor({ note, courseId = null, lessonId = null, maxNote, on
   const [deleting, setDeleting] = useState(false);
 
   const id = useRef<string | null>(note?.id ?? null);
+  // 3.1 (Offline mode on): saves carry the version the phone started from, so the server can spot a conflict.
+  const [synced] = useState(() => rememberedOn('offline_mode'));
+  const base = useRef<string | null>(note?.updated_at ?? null);
+  const lastEdit = useRef<number>(Date.now());
+  const ctx = useRef({ note, toast, user });
+  ctx.current = { note, toast, user };
   const latest = useRef({ title: initial.title, body: initial.body });
   const dirty = useRef(initial.restored);
   const saving = useRef(false);
@@ -68,6 +76,42 @@ export function NoteEditor({ note, courseId = null, lessonId = null, maxNote, on
     const t = snap.title.trim() || deriveTitle(snap.body) || 'Untitled note';
     if (!id.current && !snap.title.trim() && !snap.body.trim()) { dirty.current = false; setStatus('empty'); clearDraft(draftKey); return; }
     saving.current = true; setStatus('saving');
+    if (synced) {
+      let r: Awaited<ReturnType<typeof saveNoteSynced>> | null = null; let err: string | null = null;
+      try { r = await saveNoteSynced({ ...snap, at: lastEdit.current, id: id.current, base: base.current, courseId, lessonId }, t); }
+      catch (e) { err = (e as Error).message ?? 'Not saved'; }
+      saving.current = false;
+      if (!r) {
+        if (!navigator.onLine || isNetwork(err ?? '')) setStatus('offline');
+        else { setStatus('error'); setError(err); }
+      } else {
+        const created = !id.current;
+        id.current = r.id; base.current = r.updated_at;
+        setError(null);
+        if (r.conflict) {
+          ctx.current.toast.info('This note also changed on another device', r.kept === 'phone'
+            ? 'Your newer version is kept. The other version is saved as a “(conflict copy)” note.'
+            : 'The newer version from the other device is kept. Yours is saved as a “(conflict copy)” note.');
+          if (r.kept === 'other') {
+            const { data } = await supabase.from('student_notes').select('title, body, updated_at').eq('id', r.id).maybeSingle();
+            if (data) { latest.current = { title: data.title, body: data.body }; setTitle(data.title); setBody(data.body); base.current = data.updated_at; }
+          }
+        }
+        if (r.conflict || (latest.current.title === snap.title && latest.current.body === snap.body)) {
+          dirty.current = false; setStatus('saved'); clearDraft(draftKey);
+        } else {
+          setStatus('dirty');
+          timer.current = window.setTimeout(() => void save(), AUTOSAVE_MS);
+        }
+        if (ctx.current.user) void offlineCopy.put(ctx.current.user.id, 'note', r.id, { ...(ctx.current.note ?? {}), id: r.id, title: latest.current.title.trim() || t, body: latest.current.body, updated_at: base.current, course_id: ctx.current.note?.course_id ?? courseId, lesson_id: ctx.current.note?.lesson_id ?? lessonId, course_title: ctx.current.note?.course_title ?? null });
+        void qc.invalidateQueries({ queryKey: ['notes'] });
+        void qc.invalidateQueries({ queryKey: ['lesson-notes'] });
+        void qc.invalidateQueries({ queryKey: ['notes-usage'] });
+        if (created && mounted.current) onSavedRef.current?.(r.id);
+      }
+      if (again.current) { again.current = false; void save(); }
+      return;
+    }
     const res = id.current
       ? await supabase.from('student_notes').update({ title: t, body: snap.body }).eq('id', id.current).select('id').single()
       : await supabase.from('student_notes').insert({ title: t, body: snap.body, course_id: courseId, lesson_id: lessonId }).select('id').single();
@@ -93,15 +137,16 @@ export function NoteEditor({ note, courseId = null, lessonId = null, maxNote, on
       if (created && mounted.current) onSavedRef.current?.(res.data.id);
     }
     if (again.current) { again.current = false; void save(); }
-  }, [courseId, lessonId, draftKey, qc]);
+  }, [courseId, lessonId, draftKey, qc, synced]);
 
   const change = (next: { title?: string; body?: string }) => {
     latest.current = { ...latest.current, ...next };
     if (next.title !== undefined) setTitle(next.title);
     if (next.body !== undefined) setBody(next.body);
     dirty.current = true;
+    lastEdit.current = Date.now();
     setStatus(navigator.onLine ? 'dirty' : 'offline');
-    writeDraft(draftKey, { ...latest.current, at: Date.now() });
+    writeDraft(draftKey, { ...latest.current, at: lastEdit.current, ...(synced ? { id: id.current, base: base.current, courseId, lessonId, sync: true } : {}) });
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => void save(), AUTOSAVE_MS);
   };
@@ -109,6 +154,7 @@ export function NoteEditor({ note, courseId = null, lessonId = null, maxNote, on
   // Save straight away when the student leaves the page, switches app, or comes back online.
   useEffect(() => {
     mounted.current = true;
+    openNoteDrafts.add(draftKey);
     const flush = () => { if (document.visibilityState === 'hidden') void save(); };
     const online = () => { if (dirty.current) void save(); };
     const leave = () => void save();
@@ -120,9 +166,9 @@ export function NoteEditor({ note, courseId = null, lessonId = null, maxNote, on
       window.removeEventListener('pagehide', leave);
       window.removeEventListener('online', online);
       mounted.current = false;
-      void save();
+      void save().finally(() => openNoteDrafts.delete(draftKey));
     };
-  }, [save]);
+  }, [save, draftKey]);
   useEffect(() => () => window.clearTimeout(timer.current), []);
 
   const remove = async () => {
@@ -141,7 +187,7 @@ export function NoteEditor({ note, courseId = null, lessonId = null, maxNote, on
   };
 
   const over = body.length > maxNote;
-  const label: Record<Status, string> = { saved: 'Saved', dirty: 'Not saved yet — saves when you pause', saving: 'Saving…', offline: 'Not saved — offline. Kept on this phone.', error: 'Not saved', empty: 'Start typing — it saves by itself' };
+  const label: Record<Status, string> = { saved: 'Saved', dirty: 'Not saved yet — saves when you pause', saving: 'Saving…', offline: synced ? 'Offline — kept on this phone and saved when you are back online.' : 'Not saved — offline. Kept on this phone.', error: 'Not saved', empty: 'Start typing — it saves by itself' };
   return (
     <div className="space-y-3" data-testid="note-editor">
       {initial.restored && <Alert tone="info">We found changes that hadn’t been saved, and put them back.</Alert>}

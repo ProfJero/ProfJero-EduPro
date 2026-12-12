@@ -4,6 +4,16 @@ import { useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 
 export const PAGE_SIZE = 25;
+/** 3.1: in low-data mode (with Offline mode on) lists load 10 at a time. */
+export const LOW_DATA_PAGE_SIZE = 10;
+export function defaultPageSize() {
+  if (typeof document === 'undefined') return PAGE_SIZE;
+  return document.documentElement.classList.contains('low-data') && offlineModeRemembered() ? LOW_DATA_PAGE_SIZE : PAGE_SIZE;
+}
+/** The Offline mode switch as last seen on this phone (same store as useFeature; no import to keep this module light). */
+function offlineModeRemembered() {
+  try { return (JSON.parse(localStorage.getItem('pj-features') ?? '{}') as Record<string, boolean>).offline_mode === true; } catch { return false; }
+}
 
 export type PagerState = { page: number; size: number; total: number; onPage: (p: number) => void; busy?: boolean };
 
@@ -70,7 +80,7 @@ export function pageOf<T>(res: { data: T[] | null; error: { message: string } | 
  * The previous page stays on screen while the next loads; a page past the end (after a filter
  * change or deletions) moves back to the last page.
  */
-export function usePagedQuery<T>({ queryKey, fetch, param = 'page', size = PAGE_SIZE, enabled = true }: {
+export function usePagedQuery<T>({ queryKey, fetch, param = 'page', size = defaultPageSize(), enabled = true }: {
   queryKey: readonly unknown[]; fetch: (from: number, to: number) => Promise<{ rows: T[]; total: number }>;
   param?: string; size?: number; enabled?: boolean;
 }) {
@@ -90,7 +100,7 @@ export function usePagedQuery<T>({ queryKey, fetch, param = 'page', size = PAGE_
 }
 
 /** Client-side paging of a list already on the phone (short lists). */
-export function useClientPage<T>(rows: T[], { param = 'page', size = PAGE_SIZE }: { param?: string; size?: number } = {}) {
+export function useClientPage<T>(rows: T[], { param = 'page', size = defaultPageSize() }: { param?: string; size?: number } = {}) {
   const [page, setPage] = usePageParam(param);
   const total = rows.length;
   const last = Math.max(0, Math.ceil(total / size) - 1);

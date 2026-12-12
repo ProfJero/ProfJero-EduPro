@@ -346,3 +346,11 @@ html[data-occasion-hat='flower'] .logo-mark::after { top: -34%; right: -24%; wid
   html.pje-no-print body { display: none !important; }
   html.pje-no-print::after { content: 'Printing is turned off for this quiz.'; display: block; padding: 2rem; font: 600 16px/1.4 system-ui, sans-serif; }
 }
+
+/* 3.1 Offline mode: things that need the internet are greyed out and can't be tapped while offline. */
+.is-offline [data-online-only] {
+  opacity: 0.4;
+  filter: grayscale(1);
+  pointer-events: none;
+  cursor: not-allowed;
+}

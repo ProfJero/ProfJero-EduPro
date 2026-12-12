@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { Logo, LogoMark } from '@/components/brand/Logo';
 import { Avatar, Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger } from '@/components/ui';
+import { rememberedOn, worksOffline } from '@/lib/features';
 import { ConnectionBanner } from '@/components/app/ConnectionBanner';
 import { useAuth } from '@/features/authentication/AuthProvider';
 import type { Workspace } from '@/features/authentication/types';
@@ -183,13 +184,16 @@ function activeWorkspace(path: string, workspaces: Workspace[]): Workspace {
 const wsIcon: Record<Workspace['kind'], Icon> = { learner: GraduationCap, teacher: Presentation, school: Building2, admin: ShieldCheck };
 const wsAccent: Record<Workspace['kind'], string> = { learner: 'bg-brand-600', teacher: 'bg-growth-600', school: 'bg-sun-500', admin: 'bg-ink-950' };
 
+/** 3.1: greyed out while offline (only when Offline mode is on; the switch value is remembered on the phone). */
+const onlineOnly = (to: string) => (rememberedOn('offline_mode') && !worksOffline(to) ? '' : undefined);
+
 export function AppShell() {
   const { workspaces, context, profile } = useAuth();
   const { prefs, setPref } = usePrefs();
   const loc = useLocation();
   const ws = useMemo(() => activeWorkspace(loc.pathname, workspaces), [loc.pathname, workspaces]);
   const settings = usePublicSettings();
-  const groups = navFor(ws).map((g) => ({ ...g, items: g.items.filter((i) => !(settings.data?.['arena.enabled'] === false && i.to === '/arena') && !(i.feature && settings.data?.[`features.${i.feature}`] !== true)) })).filter((g) => g.items.length);
+  const groups = navFor(ws).map((g) => ({ ...g, items: g.items.filter((i) => !(settings.data?.['arena.enabled'] === false && i.to === '/arena') && !(i.feature && (settings.data ? settings.data[`features.${i.feature}`] !== true : !rememberedOn(`${i.feature}`)))) })).filter((g) => g.items.length);
   const [drawer, setDrawer] = useState(false);
   const [palette, setPalette] = useState(false);
   const collapsed = prefs.sidebarCollapsed;
@@ -276,7 +280,7 @@ function Sidebar({ ws, groups, isPro, collapsed, onToggle, onSearch }: { ws: Wor
             <ul className="space-y-0.5">
               {g.items.map((i) => (
                 <li key={i.to}>
-                  <NavLink to={i.to} end={i.end} title={collapsed ? i.label : undefined}
+                  <NavLink to={i.to} end={i.end} title={collapsed ? i.label : undefined} data-online-only={onlineOnly(i.to)}
                     className={({ isActive }) => cn('group relative flex items-center rounded-xl text-sm font-semibold transition',
                       collapsed ? 'h-10 justify-center' : 'gap-3 px-3 py-2',
                       isActive ? 'bg-white/[0.13] text-white shadow-[inset_0_0_0_1px_rgb(255_255_255/0.08)]' : 'text-white/70 hover:bg-white/[0.07] hover:text-white')}>
@@ -296,7 +300,7 @@ function Sidebar({ ws, groups, isPro, collapsed, onToggle, onSearch }: { ws: Wor
         <ul className="space-y-0.5">
           {[{ to: '/notifications', label: 'Notifications', icon: Bell }, { to: '/support', label: 'Help & Support', icon: LifeBuoy }, { to: '/settings', label: 'Settings & Appearance', icon: Settings }].map((i) => (
             <li key={i.to}>
-              <NavLink to={i.to} title={collapsed ? i.label : undefined} className={({ isActive }) => cn('flex items-center rounded-xl text-sm font-medium transition', collapsed ? 'h-10 justify-center' : 'gap-3 px-3 py-2', isActive ? 'bg-white/[0.13] text-white' : 'text-white/55 hover:bg-white/[0.07] hover:text-white')}>
+              <NavLink to={i.to} title={collapsed ? i.label : undefined} data-online-only={onlineOnly(i.to)} className={({ isActive }) => cn('flex items-center rounded-xl text-sm font-medium transition', collapsed ? 'h-10 justify-center' : 'gap-3 px-3 py-2', isActive ? 'bg-white/[0.13] text-white' : 'text-white/55 hover:bg-white/[0.07] hover:text-white')}>
                 <i.icon className="h-4 w-4" />{!collapsed && i.label}
               </NavLink>
             </li>
@@ -438,7 +442,7 @@ function MobileNav({ items, onMore }: { items: NavItem[]; onMore: () => void }) 
             style={{ left: `calc(0.375rem + ${active} * ((100% - 0.75rem) / ${n}))`, width: `calc((100% - 0.75rem) / ${n})` }} />
         )}
         {items.map((i, k) => (
-          <NavLink key={i.to} to={i.to} end={i.end} className="relative z-10 flex flex-col items-center gap-0.5 rounded-2xl py-1.5 text-[0.66rem] font-bold transition active:scale-90">
+          <NavLink key={i.to} to={i.to} end={i.end} data-online-only={onlineOnly(i.to)} className="relative z-10 flex flex-col items-center gap-0.5 rounded-2xl py-1.5 text-[0.66rem] font-bold transition active:scale-90">
             <i.icon className={cn('h-5 w-5 transition-all duration-300', k === active ? '-translate-y-0.5 scale-110 text-white' : 'text-ink-500')} />
             <span className={cn('max-w-full truncate px-1 transition-colors', k === active ? 'text-white' : 'text-ink-500')}>{i.label.replace('My ', '').replace('AI Companion', 'Ask AI').replace('Resource Studio', 'Studio').replace('Plans, prices & subscriptions', 'Plans').replace('Owner dashboard', 'Home').replace('System monitor', 'Monitor').replace('Users & roles', 'Users')}</span>
           </NavLink>

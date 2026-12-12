@@ -8,6 +8,10 @@ import { fromNow } from '@/lib/dates';
 import { useFeature } from '@/lib/features';
 import { useMyCourses } from '@/features/learning/queries';
 import { NoteEditor } from './NoteEditor';
+import { useQuery } from '@tanstack/react-query';
+import { useAuth } from '@/features/authentication/AuthProvider';
+import { useOnline } from '@/components/app/ConnectionBanner';
+import { offlineCopy } from '@/lib/offline/store';
 import { fmt, NOTE_LIST_COLS, noteWhere, useNote, useNotesUsage, type NoteListRow } from './notes';
 
 function useDebounced<T>(v: T, ms = 350) {
@@ -39,20 +43,52 @@ export function NotesPage() {
   const [q, setQ] = useState('');
   const [course, setCourse] = useState('all');
   const search = useDebounced(q.trim());
-  const { rows, isLoading, pager, setPage } = usePagedQuery<NoteListRow>({
-    queryKey: ['notes', search, course], enabled: on,
+  const offlineMode = useFeature('offline_mode').on;
+  const { rows, isLoading, pager, setPage } = usePagedQuery<NoteListRow & { body?: string }>({
+    queryKey: ['notes', search, course, offlineMode], enabled: on,
     fetch: async (from, to) => {
-      let s = supabase.from('student_notes').select(NOTE_LIST_COLS, { count: 'exact' }).order('updated_at', { ascending: false }).order('id').range(from, to);
+      // 3.1: with Offline mode on, the text comes in the same request so these notes open offline too
+      // (a student's notes are capped at 100,000 characters in all).
+      let s = supabase.from('student_notes').select(offlineMode ? `${NOTE_LIST_COLS}, body` : NOTE_LIST_COLS, { count: 'exact' }).order('updated_at', { ascending: false }).order('id').range(from, to);
       if (search) s = s.ilike('title', `%${search.replace(/[%_\\]/g, (m) => `\\${m}`)}%`);
       if (course === 'general') s = s.is('course_id', null).is('course_title', null);
       else if (course === 'removed') s = s.is('course_id', null).not('course_title', 'is', null);
       else if (course !== 'all') s = s.eq('course_id', course);
-      return pageOf(await s) as { rows: NoteListRow[]; total: number };
+      return pageOf(await s) as unknown as { rows: (NoteListRow & { body?: string })[]; total: number };
     },
   });
   useEffect(() => { setPage(0); }, [search, course, setPage]);
+  // 3.1: keep the latest list of notes on the phone, so My notes opens offline.
+  const { user } = useAuth();
+  const online = useOnline();
+  const offlineOn = useFeature('offline_mode').on;
+  const firstPage = pager.page === 0 && !search && course === 'all';
+  useEffect(() => {
+    if (!offlineOn || !user || isLoading || !online) return;
+    for (const n of rows) if (typeof n.body === 'string') void offlineCopy.put(user.id, 'note', n.id, n);
+    if (firstPage) void offlineCopy.put(user.id, 'notes', 'list', rows.map(({ body: _b, ...r }) => r));
+  }, [offlineOn, user, firstPage, isLoading, online, rows]);
+  const cached = useQuery({ queryKey: ['offline-notes', user?.id], enabled: Boolean(user) && offlineOn && !online, networkMode: 'always', staleTime: 0,
+    queryFn: async () => (await offlineCopy.get<NoteListRow[]>(user!.id, 'notes', 'list')) ?? [] });
   if (loading) return <LoadingBlock />;
   if (!on) return <Off />;
+  if (offlineOn && !online) {
+    return (
+      <div>
+        <PageHeader title="My notes" description="Offline: notes kept on this phone. Changes are saved when you are back online."
+          actions={<ButtonLink to="/learn/notes/new" leftIcon={<Plus className="h-4 w-4" />}>New note</ButtonLink>} />
+        {cached.data?.length ? (
+          <ul className="grid gap-3 sm:grid-cols-2" data-testid="notes-list-offline">
+            {cached.data.map((n) => (
+              <li key={n.id}><Link to={`/learn/notes/${n.id}`} className="block h-full"><Card className="h-full"><CardBody>
+                <p className="font-semibold">{n.title}</p><p className="mt-1 text-sm text-ink-500">{noteWhere(n)} · {fromNow(n.updated_at)}</p>
+              </CardBody></Card></Link></li>
+            ))}
+          </ul>
+        ) : <EmptyState icon={<NotebookPen className="h-6 w-6" />} title="No notes on this phone yet" description="Open My notes once with internet, then they are here offline too." />}
+      </div>
+    );
+  }
   const myCourses = (courses.data ?? []).filter((c) => c.course);
   return (
     <div>

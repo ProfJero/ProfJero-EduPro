@@ -26,6 +26,9 @@ registerRoute(({ url }) => url.hostname === 'cdn.jsdelivr.net',
   new CacheFirst({ cacheName: 'lab-engines', plugins: [new ExpirationPlugin({ maxEntries: 400, maxAgeSeconds: 60 * 60 * 24 * 90 })] }));
 registerRoute(({ url }) => url.origin === 'https://fonts.googleapis.com' || url.origin === 'https://fonts.gstatic.com',
   new StaleWhileRevalidate({ cacheName: 'fonts', plugins: [new ExpirationPlugin({ maxEntries: 20 })] }));
+// 3.1: phone-sized images saved with a download are in the student's own offline cache (pje-offline-<user>).
+registerRoute(({ url }) => url.hostname === 'res.cloudinary.com' && url.pathname.includes('/w_800,c_limit,q_auto,f_auto/'),
+  async ({ request }) => (await caches.match(request.url, { ignoreVary: true })) ?? fetch(request));
 // Public Cloudinary media only (never authenticated/private assets).
 registerRoute(({ url }) => url.hostname === 'res.cloudinary.com' && url.pathname.includes('/upload/'),
   new CacheFirst({ cacheName: 'public-media', plugins: [new ExpirationPlugin({ maxEntries: 150, maxAgeSeconds: 60 * 60 * 24 * 30 })] }));

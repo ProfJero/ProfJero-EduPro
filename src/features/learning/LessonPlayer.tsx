@@ -11,7 +11,10 @@ import { useCourse, useCourseOutline, useMyEnrolment } from '@/features/courses/
 import { BlockRenderer } from '@/features/lessons/BlockRenderer';
 import { useClassPresence } from '@/features/classroom/usePresence';
 import { useOnline } from '@/components/app/ConnectionBanner';
-import { getOfflineLesson, queueCompletion, readQueue, removeOfflineLesson, saveLessonOffline } from '@/lib/offline/store';
+import { getOfflineCourse, getOfflineLesson, queueCompletion, readQueue, removeOfflineLesson, saveLessonOffline } from '@/lib/offline/store';
+import { prepareLesson } from '@/lib/offline/download';
+import { DownloadButton } from '@/features/offline/DownloadButton';
+import type { OutlineModule } from '@/features/courses/queries';
 import { useLessonProgress } from './queries';
 import { useFeature } from '@/lib/features';
 import { KeyPointsBox, LessonNotes } from '@/features/notes/LessonNotes';
@@ -23,12 +26,25 @@ export function LessonPlayer() {
   const toast = useToast();
   const online = useOnline();
   const [outlineOpen, setOutlineOpen] = useState(false);
-  const { data: course } = useCourse({ id: courseId });
-  const { data: outline } = useCourseOutline(courseId);
+  const { data: courseLive } = useCourse({ id: courseId });
+  const { data: outlineLive } = useCourseOutline(courseId);
   const { data: enr } = useMyEnrolment(courseId);
   const { data: progress } = useLessonProgress(courseId);
-  const enrolled = Boolean(enr && enr.status !== 'dropped');
-  const notesOn = useFeature('summary_notes').on;
+  const offlineOn = useFeature('offline_mode').on;
+  // 3.1: offline, a downloaded lesson (and its course outline, for a course download) comes from the phone.
+  const offQ = useQuery({
+    queryKey: ['offline-lesson', courseId, lessonId, user?.id], enabled: Boolean(user && lessonId), networkMode: 'always', staleTime: 0,
+    queryFn: async () => ({ lesson: await getOfflineLesson(user!.id, lessonId!), course: await getOfflineCourse(user!.id, courseId!) }),
+  });
+  const useOff = !online && Boolean(offQ.data?.lesson);
+  const offLesson = offQ.data?.lesson ?? null;
+  const outline: OutlineModule[] | undefined = useMemo(() => useOff
+    ? offQ.data?.course?.outline ?? [{ id: 'offline', title: offLesson?.moduleTitle ?? offLesson?.courseTitle ?? 'Lesson', description: null, position: 0, status: 'published',
+        lessons: [offLesson?.meta ?? { id: offLesson!.lessonId, title: offLesson!.title, summary: offLesson?.summary ?? null, position: 0, estimated_minutes: null, is_preview: false, status: 'published', completion_rule: 'mark_complete', module_id: 'offline', quiz_assessment_id: null, assignment_id: null }] }]
+    : outlineLive, [useOff, offQ.data, offLesson, outlineLive]);
+  const course = useOff ? { id: courseId!, title: offLesson!.courseTitle } : courseLive;
+  const enrolled = useOff || Boolean(enr && enr.status !== 'dropped');
+  const notesOn = useFeature('summary_notes').on && online;
   const [tab, setTab] = useState<'lesson' | 'notes'>('lesson');
   const [openNote, setOpenNote] = useState<string | null>(null);
   useEffect(() => { setTab('lesson'); setOpenNote(null); }, [lessonId]);
@@ -120,8 +136,13 @@ export function LessonPlayer() {
     }
   };
 
-  if (!outline || blocksQ.isLoading) return <LoadingBlock rows={5} />;
-  if (!lesson && !blocksQ.data?.offline) return <EmptyState title="Lesson not available" description="It may be unpublished, or you need to enrol first." action={<ButtonLink to={`/learn/courses/${courseId}`}>Back to course</ButtonLink>} />;
+  if (!online && offQ.isSuccess && !offLesson && !blocksQ.data) {
+    return <EmptyState icon={<CloudOff className="h-6 w-6" />} title="This lesson isn’t downloaded" description="Connect to the internet to open it, or open one of your downloads."
+      action={<ButtonLink to="/settings?tab=offline">My downloads</ButtonLink>} />;
+  }
+  const blocks = useOff ? { blocks: offLesson!.blocks as { type: string; content: Record<string, unknown> }[], keyPoints: offLesson!.keyPoints ?? null, offline: true } : blocksQ.data;
+  if (!outline || (!useOff && blocksQ.isLoading)) return <LoadingBlock rows={5} />;
+  if (!lesson && !blocks?.offline) return <EmptyState title="Lesson not available" description="It may be unpublished, or you need to enrol first." action={<ButtonLink to={`/learn/courses/${courseId}`}>Back to course</ButtonLink>} />;
 
   const Outline = (
     <nav aria-label="Course outline" className="space-y-4">
@@ -165,7 +186,7 @@ export function LessonPlayer() {
           </div>
         )}
 
-        {blocksQ.data?.offline && <Alert tone="info" className="mb-4" title="Offline copy">You're viewing a saved copy of this lesson.</Alert>}
+        {blocks?.offline && <Alert tone="info" className="mb-4" title="Offline copy">You're viewing the copy saved on this phone.{offlineOn ? ' Videos and some activities need the internet.' : ''}</Alert>}
         {!enrolled && <Alert tone="warning" className="mb-4">You are previewing this lesson. Enrol in the course to track progress.</Alert>}
 
         <header className="mb-6">
@@ -173,9 +194,13 @@ export function LessonPlayer() {
           <h1 className="mt-1 text-3xl font-extrabold leading-tight">{lesson?.title}</h1>
           {lesson?.summary && <p className="mt-2 text-lg text-ink-500">{lesson.summary}</p>}
           <div className="mt-4 flex flex-wrap items-center gap-2">
-            {enrolled && <ButtonLink size="sm" variant="ghost" to={`/ai?lesson=${lessonId}`} leftIcon={<Sparkles className="h-4 w-4 text-violet-600" />}>Ask AI about this lesson</ButtonLink>}
-            {enrolled && <Button size="sm" variant="ghost" onClick={() => toggleBookmark.mutate()} leftIcon={bookmarkQ.data ? <BookmarkCheck className="h-4 w-4 text-brand-600" /> : <Bookmark className="h-4 w-4" />}>{bookmarkQ.data ? 'Bookmarked' : 'Bookmark'}</Button>}
-            {enrolled && hasFeature(context, 'offline_downloads') && <Button size="sm" variant="ghost" onClick={toggleOffline} leftIcon={savedQ.data ? <CloudOff className="h-4 w-4" /> : <CloudDownload className="h-4 w-4" />}>{savedQ.data ? 'Remove offline copy' : 'Save for offline'}</Button>}
+            {enrolled && online && <ButtonLink size="sm" variant="ghost" to={`/ai?lesson=${lessonId}`} leftIcon={<Sparkles className="h-4 w-4 text-violet-600" />}>Ask AI about this lesson</ButtonLink>}
+            {enrolled && online && <Button size="sm" variant="ghost" onClick={() => toggleBookmark.mutate()} leftIcon={bookmarkQ.data ? <BookmarkCheck className="h-4 w-4 text-brand-600" /> : <Bookmark className="h-4 w-4" />}>{bookmarkQ.data ? 'Bookmarked' : 'Bookmark'}</Button>}
+            {enrolled && offlineOn && lesson && course && (online || offLesson) && (
+              <DownloadButton itemKey={`lesson:${lesson.id}`} what="lesson" prepare={() => prepareLesson({ lessonId: lesson.id, courseId: course.id, courseTitle: course.title, title: lesson.title,
+                summary: lesson.summary, moduleTitle: lesson.moduleTitle, meta: lesson, savedAt: new Date().toISOString(), blocks: blocks?.blocks ?? [], keyPoints: blocks?.keyPoints ?? null })} />
+            )}
+            {enrolled && !offlineOn && hasFeature(context, 'offline_downloads') && <Button size="sm" variant="ghost" onClick={toggleOffline} leftIcon={savedQ.data ? <CloudOff className="h-4 w-4" /> : <CloudDownload className="h-4 w-4" />}>{savedQ.data ? 'Remove offline copy' : 'Save for offline'}</Button>}
             {studyingHere.length > 0 && <Badge tone="green" icon={<Users className="h-3 w-3" />}>{studyingHere.length} classmate{studyingHere.length > 1 ? 's' : ''} studying this now</Badge>}
           </div>
         </header>
@@ -192,10 +217,10 @@ export function LessonPlayer() {
         {tab === 'notes' && notesOn && enrolled && courseId && lessonId ? (
           <LessonNotes courseId={courseId} lessonId={lessonId} openNoteId={openNote} onOpenNote={setOpenNote} />
         ) : (<>
-        {blocksQ.data?.blocks.length ? <BlockRenderer blocks={blocksQ.data.blocks as never} /> : <p className="text-ink-500">This lesson has no content yet.</p>}
+        {blocks?.blocks.length ? <BlockRenderer blocks={blocks.blocks as never} /> : <p className="text-ink-500">This lesson has no content yet.</p>}
 
-        {notesOn && blocksQ.data?.keyPoints && courseId && lessonId && (
-          <KeyPointsBox text={blocksQ.data.keyPoints} lessonTitle={lesson?.title ?? 'Lesson'} courseId={courseId} lessonId={lessonId}
+        {notesOn && blocks?.keyPoints && courseId && lessonId && (
+          <KeyPointsBox text={blocks.keyPoints} lessonTitle={lesson?.title ?? 'Lesson'} courseId={courseId} lessonId={lessonId}
             canCopy={enrolled} onCopied={(id) => { setOpenNote(id); setTab('notes'); window.scrollTo({ top: 0 }); }} />
         )}
 

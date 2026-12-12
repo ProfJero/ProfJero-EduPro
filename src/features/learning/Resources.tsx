@@ -1,11 +1,12 @@
 import { Link } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Bookmark, CloudOff, Download, Trash2 } from 'lucide-react';
-import { Button, Card, CardBody, CardHeader, EmptyState, LoadingBlock, PageHeader, Tabs } from '@/components/ui';
+import { Button, ButtonLink, Card, CardBody, CardHeader, EmptyState, LoadingBlock, PageHeader, Tabs } from '@/components/ui';
 import { supabase, unwrap } from '@/lib/supabase';
 import { fromNow } from '@/lib/dates';
 import { safeExternalUrl } from '@/lib/utils';
 import { useAuth } from '@/features/authentication/AuthProvider';
+import { useFeature } from '@/lib/features';
 import { listOfflineLessons, removeOfflineLesson } from '@/lib/offline/store';
 
 export function ResourcesPage() {
@@ -19,7 +20,8 @@ export function ResourcesPage() {
     queryKey: ['all-resources', user?.id], enabled: Boolean(user),
     queryFn: async () => unwrap(await supabase.from('course_resources').select('id, title, description, url, kind, course:courses(id, title)').order('created_at', { ascending: false }).limit(200)) as unknown as { id: string; title: string; description: string | null; url: string; kind: string; course: { id: string; title: string } | null }[],
   });
-  const offline = useQuery({ queryKey: ['offline-list', user?.id], enabled: Boolean(user), queryFn: () => listOfflineLessons(user!.id) });
+  const offlineOn = useFeature('offline_mode').on;
+  const offline = useQuery({ queryKey: ['offline-list', user?.id], enabled: Boolean(user) && !offlineOn, queryFn: () => listOfflineLessons(user!.id) });
 
   return (
     <div>
@@ -39,7 +41,13 @@ export function ResourcesPage() {
             </a></li>
           ))}</ul>
         ) : <EmptyState icon={<Download className="h-6 w-6" />} title="No materials yet" /> },
-        { value: 'offline', label: 'Offline lessons', count: offline.data?.length, content: (
+        { value: 'offline', label: 'Offline lessons', count: offlineOn ? undefined : offline.data?.length, content: offlineOn ? (
+          <Card><CardBody className="flex flex-wrap items-center gap-3">
+            <CloudOff className="h-5 w-5 text-brand-600" />
+            <p className="min-w-0 flex-1 text-sm text-ink-700">Downloaded lessons, courses and quizzes are now listed under Settings › Offline, with the space they use.</p>
+            <ButtonLink to="/settings?tab=offline" variant="secondary" size="sm" data-testid="resources-offline-link">My downloads</ButtonLink>
+          </CardBody></Card>
+        ) : (
           <Card>
             <CardHeader title="Saved on this device" description="Available without internet. Removed automatically when you sign out." />
             <CardBody>

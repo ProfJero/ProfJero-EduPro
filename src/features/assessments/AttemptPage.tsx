@@ -1,3 +1,5 @@
+import { useAuth } from '@/features/authentication/AuthProvider';
+import { offlineCopy, queueHandIn, readHandIns } from '@/lib/offline/store';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -43,6 +45,8 @@ export type AttemptPayload = {
   events?: AttemptEvent[];
   /** 1.8b: present only while a one-question-at-a-time attempt is in progress. */
   delivery?: Delivery;
+  /** 3.1: downloaded to answer offline (a practice quiz the teacher allows offline); set on the phone, not by the server. */
+  offline_ready?: boolean;
 };
 type SaveResult = { saved_at: string; leaves: number; flags: number; closed: boolean; submitted: boolean; message: string | null;
   /** 2.6 mocks: the timer after offline time was added back. */ deadline_at?: string | null; credit_seconds?: number; added_seconds?: number };
@@ -50,10 +54,32 @@ type SaveResult = { saved_at: string; leaves: number; flags: number; closed: boo
 const offlineKey = (attemptId: string) => `pje:offline:${attemptId}`;
 
 export function useAttempt(attemptId?: string) {
+  const { user } = useAuth();
   return useQuery({
     queryKey: ['attempt', attemptId],
     enabled: Boolean(attemptId),
+    // 3.1: run once even offline, so a downloaded practice quiz opens from the phone.
+    networkMode: 'offlineFirst',
     queryFn: async () => {
+      const uid = user?.id;
+      try {
+        const p = await loadAttempt();
+        // Downloaded to answer offline: keep the phone's copy up to date (never contains correct answers).
+        if (uid && p.attempt.status === 'in_progress' && await offlineCopy.get(uid, 'attempt', attemptId!)) {
+          await offlineCopy.put(uid, 'attempt', attemptId!, p);
+          return { ...p, offline_ready: true } as AttemptPayload;
+        }
+        if (uid && p.attempt.status !== 'in_progress') void offlineCopy.remove(uid, 'attempt', attemptId!);
+        return p;
+      } catch (e) {
+        const copy = uid ? await offlineCopy.get<AttemptPayload>(uid, 'attempt', attemptId!) : null;
+        if (copy && !navigator.onLine) return { ...copy, offline_ready: true } as AttemptPayload;
+        throw e;
+      }
+    },
+    refetchOnWindowFocus: false,
+  });
+  async function loadAttempt() {
       // 2.6: the page was closed or reloaded during a connection problem in a mock: claim the offline time first,
       // so the attempt isn't handed in as late before the answers kept on this phone are sent.
       let since: number | null = null;
@@ -63,9 +89,7 @@ export function useAttempt(attemptId?: string) {
         if (!error) { try { localStorage.removeItem(offlineKey(attemptId!)); } catch { /* ignore */ } }
       }
       return unwrap(await supabase.rpc('get_attempt', { p_attempt: attemptId! })) as unknown as AttemptPayload;
-    },
-    refetchOnWindowFocus: false,
-  });
+  }
 }
 
 export function AttemptPage() {
@@ -121,6 +145,8 @@ function TakeAttempt({ payload }: { payload: AttemptPayload }) {
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [confirm, setConfirm] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const { user } = useAuth();
+  const [handedOffline, setHandedOffline] = useState(() => Boolean(user && readHandIns(user.id).some((h) => h.kind === 'attempt' && h.id === payload.attempt.id)));
   const pending = useRef<Record<string, Record<string, unknown>>>({});
   const skew = useMemo(() => new Date(payload.server_now).getTime() - Date.now(), [payload.server_now]);
   // The deadline can move: time spent waiting offline for the next question is added back by the server.
@@ -370,6 +396,14 @@ function TakeAttempt({ payload }: { payload: AttemptPayload }) {
   }, [attempt.id]);
 
   const submit = useCallback(async (auto = false) => {
+    // 3.1: a downloaded practice quiz handed in without internet waits on the phone and is sent when back online.
+    const queueOffline = () => {
+      persist(); persistEvents();
+      if (user) queueHandIn(user.id, { kind: 'attempt', id: attempt.id, title: assessment.title, at: Date.now() });
+      setSubmitting(false); setConfirm(false); setHandedOffline(true);
+      window.scrollTo({ top: 0 });
+    };
+    if (payload.offline_ready && !navigator.onLine) return queueOffline();
     setSubmitting(true);
     // 1.8b: an answer waiting on the phone goes first; whatever is typed on the current question is saved as a draft
     // below, so when time runs out it is submitted with the attempt.
@@ -377,6 +411,7 @@ function TakeAttempt({ payload }: { payload: AttemptPayload }) {
     await flushAll();
     // Never submit over answers that haven't reached the server.
     if (Object.keys(pending.current).length) {
+      if (payload.offline_ready) return queueOffline();
       if (!auto) {
         setSubmitting(false);
         setConfirm(false);
@@ -444,6 +479,17 @@ function TakeAttempt({ payload }: { payload: AttemptPayload }) {
   };
   const pageQs = paged ? (pages[page] ?? []).map((n) => questions[n]) : [];
   const panelItems: PanelItem[] = questions.map((qq, n) => ({ id: qq.id, n, answered: answered(qq), marked: marked.has(qq.id), current: pageOf(n) === page }));
+  if (handedOffline) {
+    return (
+      <div className="mx-auto max-w-2xl space-y-5">
+        <PageHeader back={{ to: '/settings?tab=offline', label: 'My downloads' }} eyebrow="Practice quiz" title={assessment.title} />
+        <Card data-testid="handed-in-offline"><CardBody className="space-y-2">
+          <p className="text-lg font-bold text-ink-900">Handed in on this phone</p>
+          <p className="text-ink-600">Your answers are kept here and sent by themselves when you are back online. Your marks appear then.</p>
+        </CardBody></Card>
+      </div>
+    );
+  }
   return (
     <div className="mx-auto max-w-5xl">
       <div className="sticky top-16 z-10 -mx-4 mb-6 border-b border-ink-200 bg-surface/95 px-4 py-3 backdrop-blur sm:mx-0 sm:rounded-2xl sm:border">

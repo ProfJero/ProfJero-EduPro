@@ -6,12 +6,13 @@ export type AssessmentRow = {
   id: string; title: string; instructions: string; kind: string; course_id: string | null; class_id: string | null; opens_at: string | null; closes_at: string | null;
   duration_minutes: number | null; pass_mark_pct: number; max_attempts: number; results_visibility: string; status: string; created_by: string;
   course: { title: string } | null; cls: { name: string } | null;
+  /** 3.1: a practice quiz that can be answered offline. */ offline_ok?: boolean;
   /** 1.8a: the teacher's integrity choices (applied only while the switch is on). */
   integrity?: Record<string, unknown> | null;
   /** 2.6 mock exams */
   mock?: boolean; sections?: { title: string; instructions?: string; pool_size?: number | null; best?: number | null }[] | null; results_release_at?: string | null;
 };
-export const ASSESSMENT_SELECT = 'id, title, instructions, kind, course_id, class_id, opens_at, closes_at, duration_minutes, pass_mark_pct, max_attempts, results_visibility, status, created_by, integrity, mock, sections, results_release_at, course:courses(title), cls:school_classes(name)';
+export const ASSESSMENT_SELECT = 'id, title, instructions, kind, course_id, class_id, opens_at, closes_at, duration_minutes, pass_mark_pct, max_attempts, results_visibility, status, created_by, integrity, mock, sections, results_release_at, offline_ok, course:courses(title), cls:school_classes(name)';
 
 export function useMyAssessments() {
   const { user } = useAuth();

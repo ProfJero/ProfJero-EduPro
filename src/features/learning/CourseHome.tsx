@@ -14,6 +14,11 @@ import { useMyAssignments } from '@/features/assignments/queries';
 import { useMyAssessments } from '@/features/assessments/queries';
 import { useFeature } from '@/lib/features';
 import { formatTime, videoOf, youtubeThumb, type VideoContent } from '@/lib/videoLinks';
+import { useAuth } from '@/features/authentication/AuthProvider';
+import { useOnline } from '@/components/app/ConnectionBanner';
+import { getOfflineCourse } from '@/lib/offline/store';
+import { prepareCourse } from '@/lib/offline/download';
+import { DownloadButton, useDownloads } from '@/features/offline/DownloadButton';
 
 export function CourseHome() {
   const { courseId } = useParams();
@@ -27,6 +32,33 @@ export function CourseHome() {
   const [leaving, setLeaving] = useState(false);
   const [tab, setTab] = useState('lessons');
   const videoLessons = useFeature('video_lessons');
+  const offlineOn = useFeature('offline_mode').on;
+  const online = useOnline();
+  const { user } = useAuth();
+  const downloads = useDownloads();
+  const downloaded = new Set((downloads.data ?? []).flatMap((i) => i.lessonIds));
+  const offCourse = useQuery({ queryKey: ['offline-course', courseId, user?.id], enabled: Boolean(user && courseId) && !online, networkMode: 'always', staleTime: 0,
+    queryFn: async () => getOfflineCourse(user!.id, courseId!) });
+
+  // 3.1: offline, show what is downloaded for this course instead of waiting for the server.
+  if (!online && offlineOn && (offCourse.data || (downloads.data ?? []).some((i) => i.courseId === courseId))) {
+    const fromCourse = offCourse.data?.outline.flatMap((m) => m.lessons.map((l) => ({ id: l.id, title: l.title, module: m.title }))) ?? [];
+    const single = (downloads.data ?? []).filter((i) => i.kind === 'lesson' && i.courseId === courseId && !fromCourse.some((l) => l.id === i.lessonIds[0]))
+      .map((i) => ({ id: i.lessonIds[0], title: i.title, module: '' }));
+    const title = offCourse.data?.title ?? downloads.data?.find((i) => i.courseId === courseId)?.courseTitle ?? 'Course';
+    return (
+      <div className="space-y-6">
+        <PageHeader back={{ to: '/settings?tab=offline', label: 'My downloads' }} title={title} description="Downloaded on this phone. The rest of the course needs the internet." />
+        <Card><ul className="divide-y divide-ink-100" data-testid="offline-course-lessons">
+          {[...fromCourse, ...single].map((l) => (
+            <li key={l.id}><Link to={`/learn/courses/${courseId}/lessons/${l.id}`} className="flex items-center gap-3 px-5 py-3 hover:bg-ink-50">
+              <Download className="h-4 w-4 shrink-0 text-growth-600" /><span className="flex-1 text-sm font-medium text-ink-800">{l.title}</span>{l.module && <span className="text-xs text-ink-400">{l.module}</span>}
+            </Link></li>
+          ))}
+        </ul></Card>
+      </div>
+    );
+  }
 
   if (isLoading) return <LoadingBlock />;
   if (!course) return <EmptyState icon={<BookOpen className="h-7 w-7" />} title="Course not available" description="It may be private, or your access has ended." action={<ButtonLink to="/learn/courses">My Learning</ButtonLink>} />;
@@ -54,6 +86,7 @@ export function CourseHome() {
         actions={<>
           {nextLesson && <ButtonLink to={`/learn/courses/${course.id}/lessons/${enr.last_lesson_id ?? nextLesson.id}`} leftIcon={<PlayCircle className="h-4 w-4" />}>{done.size ? 'Continue' : 'Start learning'}</ButtonLink>}
           {enr.status === 'completed' && <ButtonLink to="/learn/certificates" variant="success" leftIcon={<Award className="h-4 w-4" />}>Certificate</ButtonLink>}
+          {offlineOn && allLessons.length > 0 && <DownloadButton itemKey={`course:${course.id}`} what="course" size="md" prepare={() => prepareCourse(course.id, course.title, outline ?? [])} />}
         </>} />
       <Card>
         <CardBody className="flex flex-wrap items-center gap-6">
@@ -78,6 +111,7 @@ export function CourseHome() {
                       <Link to={`/learn/courses/${course.id}/lessons/${l.id}`} className="flex items-center gap-3 px-5 py-3 hover:bg-ink-50">
                         {done.has(l.id) ? <CheckCircle2 className="h-5 w-5 shrink-0 text-growth-600" aria-label="Completed" /> : <Circle className="h-5 w-5 shrink-0 text-ink-300" aria-label="Not completed" />}
                         <span className="flex-1 text-sm font-medium text-ink-800">{l.title}</span>
+                        {offlineOn && downloaded.has(l.id) && <Badge tone="green" icon={<Download className="h-3 w-3" />}>Downloaded</Badge>}
                         {l.completion_rule !== 'mark_complete' && <Badge tone="violet">{l.completion_rule === 'quiz_pass' ? 'Quiz' : 'Assignment'}</Badge>}
                         {l.estimated_minutes && <span className="text-xs text-ink-400">{l.estimated_minutes} min</span>}
                       </Link>

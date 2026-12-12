@@ -100,6 +100,13 @@ export const LIMIT_FEATURES: LimitFeature[] = [
     fields: [
       { key: 'max_minutes', label: 'An activity ends by itself after', unit: 'minutes', min: 5, max: 180, hint: 'A 40-student class answering 20 questions uses about 1,600 messages.' },
     ] },
+  { id: 'offline', name: 'Offline downloads', costs: 'Supabase and Cloudinary data (egress) when a student downloads; nothing is stored on the server',
+    why: 'Students download lessons and courses to study without internet. Pictures are saved phone-sized (about 800 px) to save data. Used when “Offline mode” is on.',
+    offNote: 'Students cannot start new downloads; what is already on their phones still opens.',
+    defaults: { enabled: true, max_mb: 50 },
+    fields: [
+      { key: 'max_mb', label: 'Downloads kept per phone', unit: 'MB', min: 5, max: 500, hint: 'When a new download does not fit, the oldest downloads on that phone are removed first.' },
+    ] },
   { id: 'xp', name: 'XP points', costs: 'Supabase database space (one short row per XP gain, kept 35 days)',
     why: 'Points for each activity and daily caps, so tapping through lessons or trading “helpful” reactions cannot farm XP. Used when “XP and rankings” is on.',
     offNote: 'No new XP is given; rankings stay visible.',

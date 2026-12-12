@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { AlertTriangle, CheckCircle2, Download, ExternalLink, Info, Lightbulb, Star, Wrench, XCircle, Copy, Check, PlayCircle, WifiOff } from 'lucide-react';
-import { cldSrcSet, cldUrl } from '@/lib/media';
+import { cldSrcSet, cldUrl, isOfflineCapable, offlineImageUrl } from '@/lib/media';
 import { drivePlayerUrl, formatTime, videoOf, vimeoPlayerUrl, youtubePlayerUrl, youtubeThumb, type VideoContent } from '@/lib/videoLinks';
 import { useOnline } from '@/components/app/ConnectionBanner';
 import { cn, safeExternalUrl } from '@/lib/utils';
@@ -21,7 +21,33 @@ export function BlockRenderer({ blocks }: { blocks: Pick<LessonBlock, 'type' | '
   );
 }
 
+/** 3.1: shown in place of something that can only work with the internet. */
+export function NeedsInternet({ what, label }: { what: string; label?: string }) {
+  return (
+    <div className="flex items-center gap-2 rounded-xl border border-dashed border-ink-300 bg-ink-50 p-4 text-sm text-ink-500" data-testid="needs-internet">
+      <WifiOff className="h-4 w-4 shrink-0" /><span>{what} needs the internet{label ? `: ${label}` : ''}.</span>
+    </div>
+  );
+}
+
+/** Offline: the phone-sized copy saved with a download (served by the service worker), or a note if there is none. */
+function OfflineImage({ c }: { c: C }) {
+  const [failed, setFailed] = useState(false);
+  const url = s(c.url);
+  if (!isOfflineCapable(url) || failed) return <NeedsInternet what="This picture" label={s(c.alt) || s(c.caption) || undefined} />;
+  return (
+    <figure>
+      <img src={offlineImageUrl(url)} alt={s(c.alt)} onError={() => setFailed(true)} className="w-full rounded-xl border border-ink-100" data-testid="offline-image" />
+      {s(c.caption) && <figcaption className="mt-2 text-center text-sm text-ink-500">{s(c.caption)}</figcaption>}
+    </figure>
+  );
+}
+
 function Block({ type, c, videoNo = 0 }: { type: string; c: C; videoNo?: number }) {
+  const online = useOnline();
+  if (!online && type === 'image') return s(c.url) ? <OfflineImage c={c} /> : null;
+  if (!online && type === 'audio') return s(c.url) ? <NeedsInternet what="This recording" label={s(c.caption) || undefined} /> : null;
+  if (!online && type === 'embed') return <NeedsInternet what="This activity" label={s(c.title) || undefined} />;
   switch (type) {
     case 'heading':
       return c.level === 3 ? <h3 className="pt-2 text-xl font-bold">{s(c.text)}</h3> : <h2 className="pt-3 text-2xl font-extrabold">{s(c.text)}</h2>;

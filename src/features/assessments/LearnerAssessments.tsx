@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { CalendarClock, ClipboardCheck, Clock, Repeat, Target, Trophy } from 'lucide-react';
-import { Alert, Badge, Button, Card, CardBody, DataTable, EmptyState, LoadingBlock, PageHeader, Tabs, useToast } from '@/components/ui';
+import { CalendarClock, ClipboardCheck, Clock, CloudDownload, Repeat, Target, Trophy } from 'lucide-react';
+import { Alert, Badge, Button, ButtonLink, Card, CardBody, DataTable, EmptyState, LoadingBlock, PageHeader, Tabs, useToast } from '@/components/ui';
 import { useFeature } from '@/lib/features';
 import { effectiveIntegrity, StudentNotice, useIntegrityDefaults, type IntegritySettings } from './integrity';
 import { supabase, unwrap } from '@/lib/supabase';
@@ -10,6 +10,9 @@ import { fmtDateTime } from '@/lib/dates';
 import { errorMessage } from '@/lib/utils';
 import { allowedAttempts, myCloseAt, myWindow, useMyAssessments, ASSESSMENT_SELECT, type AssessmentRow, type MyAssessment } from './queries';
 import { PenaltyNote } from './penalties';
+import { useAuth } from '@/features/authentication/AuthProvider';
+import { useOnline } from '@/components/app/ConnectionBanner';
+import { listOfflineQuizzes, offlineCopy, setOfflineQuiz } from '@/lib/offline/store';
 import { useClientPage, type PagerState } from '@/lib/paging';
 
 export function LearnerAssessments() {
@@ -47,6 +50,7 @@ export function AssessmentStart() {
   const toast = useToast();
   const [starting, setStarting] = useState(false);
   const integrityOn = useFeature('quiz_integrity').on;
+  const offlineOn = useFeature('offline_mode').on;
   const integDefaults = useIntegrityDefaults();
   const { data: a, isLoading } = useQuery({
     queryKey: ['assessment', assessmentId],
@@ -87,6 +91,7 @@ export function AssessmentStart() {
           {a.duration_minutes && <Alert tone="warning">Once you start, the timer keeps running even if you close the page. Your attempt is submitted automatically when time runs out.</Alert>}
           {win === 'not_open' && <Alert tone="info">This assessment opens {fmtDateTime(a.opens_at)}.</Alert>}
           {win === 'closed' && <Alert tone="info">This assessment has closed.</Alert>}
+          {offlineOn && a.offline_ok && canStart && <OfflineQuizDownload assessmentId={a.id} title={a.title} />}
           <div className="flex flex-wrap gap-3">
             {canStart && <Button size="lg" loading={starting} onClick={async () => {
               setStarting(true);
@@ -114,4 +119,42 @@ export function AssessmentStart() {
 
 function Info({ icon, label, value }: { icon: React.ReactNode; label: string; value: string }) {
   return <div className="rounded-xl bg-ink-50 p-3"><p className="flex items-center gap-1.5 text-xs font-semibold text-ink-500">{icon}{label}</p><p className="mt-0.5 font-bold text-ink-900">{value}</p></div>;
+}
+
+/** 3.1: starts (or resumes) the attempt now and keeps its questions on the phone, so it can be answered and
+ *  handed in without internet. Correct answers never come to the phone: the server marks it when it arrives. */
+function OfflineQuizDownload({ assessmentId, title }: { assessmentId: string; title: string }) {
+  const { user } = useAuth();
+  const toast = useToast();
+  const online = useOnline();
+  const [busy, setBusy] = useState(false);
+  const saved = useQuery({ queryKey: ['offline-quiz', assessmentId, user?.id], enabled: Boolean(user), networkMode: 'always',
+    queryFn: async () => (await listOfflineQuizzes(user!.id)).find((q) => q.assessmentId === assessmentId) ?? null });
+  if (!user) return null;
+  if (saved.data) {
+    return (
+      <Alert tone="success" title="Ready to answer offline" action={<ButtonLink size="sm" to={`/learn/assessments/attempt/${saved.data.attemptId}`}>Open</ButtonLink>}>
+        This practice quiz is on your phone. Answer it any time, even without internet; it is sent when you are back online.
+      </Alert>
+    );
+  }
+  return (
+    <div className="flex flex-wrap items-center gap-3 rounded-xl border border-ink-200 p-3">
+      <CloudDownload className="h-5 w-5 text-brand-600" />
+      <p className="min-w-0 flex-1 text-sm text-ink-700">This practice quiz can be answered offline. Downloading starts your attempt now.</p>
+      <Button size="sm" variant="secondary" loading={busy} disabled={!online} data-online-only data-testid="download-quiz" onClick={async () => {
+        setBusy(true);
+        try {
+          const { data: attemptId, error } = await supabase.rpc('start_attempt', { p_assessment: assessmentId });
+          if (error) throw error;
+          const p = unwrap(await supabase.rpc('get_attempt', { p_attempt: attemptId as string }));
+          await offlineCopy.put(user.id, 'attempt', attemptId as string, p);
+          await setOfflineQuiz(user.id, { assessmentId, attemptId: attemptId as string, title, savedAt: new Date().toISOString() });
+          void saved.refetch();
+          toast.success('Ready to answer offline', 'Open it any time, even without internet.');
+        } catch (e) { toast.error('Could not download', errorMessage(e)); }
+        finally { setBusy(false); }
+      }}>Download to answer offline</Button>
+    </div>
+  );
 }

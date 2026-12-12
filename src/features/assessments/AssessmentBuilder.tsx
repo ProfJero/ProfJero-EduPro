@@ -24,6 +24,7 @@ type A = {
   results_visibility: 'immediate' | 'after_close' | 'manual'; show_correct_answers: boolean; results_released: boolean; status: 'draft' | 'in_review' | 'published' | 'unpublished' | 'archived';
   integrity?: Partial<IntegritySettings>; questions_per_page?: number; alert_teachers?: boolean; use_for_revision?: boolean | null;
   /** 2.6 */ mock?: boolean; sections?: Section[]; results_release_at?: string | null;
+  /** 3.1 */ offline_ok?: boolean;
 };
 type AQ = { question_id: string; position: number; marks_override: number | null; section?: number | null; question: { prompt: string; type: string; marks: number } | null };
 
@@ -42,6 +43,7 @@ export function AssessmentBuilder() {
   const tools = useFeature('teacher_tools');
   const revision = useFeature('revision');
   const mockF = useFeature('mock_exams');
+  const offlineF = useFeature('offline_mode');
   const [copying, setCopying] = useState(false);
   useEffect(() => { if (aQ.data) setForm(aQ.data); }, [aQ.data]);
   if (aQ.isLoading || !form) return aQ.isLoading ? <LoadingBlock /> : <EmptyState title="Assessment not found" />;
@@ -127,7 +129,7 @@ export function AssessmentBuilder() {
               <Field label="Time limit (minutes)" hint="Empty = untimed. Enforced on the server."><Input type="number" min={1} max={600} value={form.duration_minutes ?? ''} onChange={(e) => f('duration_minutes', e.target.value ? Number(e.target.value) : null)} /></Field>
               <Field label="Pass mark (%)"><Input type="number" min={0} max={100} value={form.pass_mark_pct} onChange={(e) => f('pass_mark_pct', Number(e.target.value))} /></Field>
               <Field label="Attempts allowed" hint={form.mock ? 'A mock has one attempt.' : undefined}><Input type="number" min={1} max={50} disabled={form.mock} value={form.mock ? 1 : form.max_attempts} onChange={(e) => f('max_attempts', Number(e.target.value))} /></Field>
-              <Field label="Type"><Select value={form.mock ? 'exam' : form.kind} disabled={form.mock} onChange={(e) => f('kind', e.target.value)}><option value="quiz">Quiz</option><option value="test">Test</option><option value="exam">Exam</option><option value="practice">Practice</option></Select></Field>
+              <Field label="Type"><Select value={form.mock ? 'exam' : form.kind} disabled={form.mock} onChange={(e) => setForm({ ...form, kind: e.target.value, ...(e.target.value === 'practice' && form.kind !== 'practice' ? { offline_ok: true } : {}) })}><option value="quiz">Quiz</option><option value="test">Test</option><option value="exam">Exam</option><option value="practice">Practice</option></Select></Field>
               {pages.visible && (integ.visible ? effectiveIntegrity(integDefaults, form.integrity).delivery : 'all_at_once') === 'all_at_once' && (
                 <Field label="Questions per page" hint={pages.preview ? 'Preview: students see one question per screen until “Quiz pages” is switched on.' : 'Students move freely between pages and can change answers until they hand in.'}>
                   <Select value={String(form.questions_per_page ?? 5)} onChange={(e) => f('questions_per_page', Number(e.target.value))} data-testid="questions-per-page">
@@ -140,6 +142,16 @@ export function AssessmentBuilder() {
             <Checkbox label="Shuffle question order for each learner" checked={form.shuffle_questions} onChange={(e) => f('shuffle_questions', e.target.checked)} />
             <Checkbox label="Shuffle answer options" checked={form.shuffle_options} onChange={(e) => f('shuffle_options', e.target.checked)} />
             <Checkbox label="Show correct answers & explanations with results" checked={form.show_correct_answers} onChange={(e) => f('show_correct_answers', e.target.checked)} />
+            {offlineF.on && (() => {
+              const delivery = integ.visible ? effectiveIntegrity(integDefaults, form.integrity).delivery : 'all_at_once';
+              const why = form.mock ? 'Mock exams are never offline.' : form.kind !== 'practice' ? 'Only practice quizzes can be answered offline.'
+                : form.duration_minutes ? 'Timed quizzes can’t be answered offline.' : delivery === 'one_at_a_time' ? '“One question at a time” quizzes can’t be answered offline.' : null;
+              return (
+                <Checkbox label="Can be answered offline" data-testid="offline-ok" disabled={Boolean(why)}
+                  description={why ?? 'Students can download it and answer without a connection; it is marked when their phone is back online. Correct answers are never downloaded.'}
+                  checked={!why && (form.offline_ok ?? true)} onChange={(e) => f('offline_ok', e.target.checked)} />
+              );
+            })()}
             {revision.on && (
               <Checkbox label="Use wrong answers for revision" data-testid="use-for-revision"
                 description={form.show_correct_answers ? 'After this closes for everyone (including extended deadlines), each student’s wrong answers come back in their Revise practice. Off by default for exams.' : 'Needs “Show correct answers” on.'}

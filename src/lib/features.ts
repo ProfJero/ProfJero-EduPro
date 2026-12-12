@@ -17,6 +17,7 @@ export const FEATURES = {
   question_analytics: { name: 'Question analytics', task: '2.5', description: 'A Questions view in each assessment’s Results & marking tab: per question, the percentage right, how many answered or left it blank, and for choice questions how many picked each option (tap to see who). First or best attempt per student; “not counted” attempts are left out. A reteach list of the 5 hardest questions, with “Add to a daily challenge” once the assessment has closed for everyone. Only teachers and admins see it. Calculated when opened (one request); nothing stored.' },
   mock_exams: { name: 'Mock exams', task: '2.6', description: 'WASSCE-style mock exams: a “New WASSCE-style mock” template (Section A objective, Section B theory, 3-hour timer, one attempt), sections with their own instructions and question pools (e.g. 40 random from a bank of 80), “answer any N” theory sections where the best N count, section subtotals, a Mock grade (A1–F9) beside the percentage, and results that open by themselves on a release date. Offline time credit (up to 10 minutes) still applies.' },
   live_activities: { name: 'Live class activities', task: '2.7', description: 'From a class’s Live activity tab, teachers start a quick question (choice, true/false or short answer), a teacher-paced quiz (practice only; questions from a bank or a quiz closed for everyone, never from one still open) or an exit ticket (1–4 understanding, one teacher question, “What should we go over again?”). Students get a notification and a Join banner. A projector view shows totals only; names only on the teacher’s device after a tap; written answers reach the projector only when the teacher shows one, without the name. Realtime only on the live pages while an activity runs; ends by itself after the time limit in Usage limits & switches. The class page adds one small request.' },
+  offline_mode: { name: 'Offline mode', task: '3.1', description: 'Every enrolled student can download a lesson or a whole course: text, Key points and phone-sized pictures (about 800 px; videos stay online). The size is shown first. At most the limit in Usage limits & switches (“Offline downloads”, 50 MB) per phone, oldest removed first; listed in Settings › Offline and removed on sign-out. Practice quizzes the teacher marks “Can be answered offline” (untimed practice only) and daily challenges already opened can be answered offline and are sent when back online; a challenge that arrives after it closes is kept as practice (no points, XP or board place). Notes open and save offline; if a note also changed elsewhere, the newest edit wins and the other is kept as a “(conflict copy)”. An offline bar, and anything that needs the internet is greyed out. Low-data mode shows 10 items per page. Downloads only when a student taps; nothing polls.' },
   challenge_email: { name: 'Challenge emails', task: '2.1', description: 'Learners can opt in to an email when their daily challenge opens (confirmed by a link first; every email has a one-click unsubscribe). Teachers can switch emails off for a class. Sent from the Gmail account, at most the daily cap in Usage limits & switches (“Challenge emails”, which must also be on). Needs Daily challenges on.' },
   course_delete: { name: 'Delete courses', task: 'course bin', description: 'Platform admins can delete any course, including published ones, by typing its name. It disappears at once, stays in a bin for 30 days (Courses → Deleted, with Restore), then the nightly cleanup removes it for good. Issued certificates stay valid. No extra requests.' },
   extra_attempts: { name: 'Extra attempts', task: '1.7', description: 'Teachers give a student another attempt, a new deadline or extra time (with a reason), and close stuck attempts. A few rows per grant.' },
@@ -33,6 +34,17 @@ function remembered(): Record<string, boolean> {
 }
 function remember(name: string, on: boolean) {
   try { const all = remembered(); if (all[name] !== on) localStorage.setItem(KEY, JSON.stringify({ ...all, [name]: on })); } catch { /* storage blocked */ }
+}
+
+/** Offline (no settings loaded): the last value this device saw. */
+export function rememberedOn(name: string) {
+  return remembered()[name] === true;
+}
+
+/** 3.1: pages that still work offline (downloads, notes, labs, settings). Everything else is greyed out offline. */
+const OFFLINE_PATHS = [/^\/learn\/?$/, /^\/learn\/courses(\/|$)/, /^\/learn\/notes(\/|$)/, /^\/learn\/resources/, /^\/learn\/challenges\//, /^\/learn\/assessments\/attempt\//, /^\/lab(\/|$)/, /^\/settings/];
+export function worksOffline(path: string) {
+  return OFFLINE_PATHS.some((r) => r.test(path));
 }
 
 export function useFeature(name: FeatureName) {

@@ -15,6 +15,16 @@ export function cldUrl(src: string, o: Opts = {}): string {
   return src.replace('/upload/', `/upload/${t}/`);
 }
 
+/** 3.1: the one phone-sized version kept for offline (about 800 px wide, automatic quality and format).
+ *  Only public Cloudinary images; anything else needs the internet. */
+export const OFFLINE_IMAGE_T = 'w_800,c_limit,q_auto,f_auto';
+export function isOfflineCapable(src: string) {
+  return src.includes('res.cloudinary.com') && src.includes('/image/upload/');
+}
+export function offlineImageUrl(src: string) {
+  return isOfflineCapable(src) ? src.replace('/image/upload/', `/image/upload/${OFFLINE_IMAGE_T}/`) : src;
+}
+
 export function cldSrcSet(src: string, widths = [320, 640, 960, 1280]): string | undefined {
   if (!src.includes('res.cloudinary.com')) return undefined;
   return widths.map((w) => `${cldUrl(src, { w })} ${w}w`).join(', ');

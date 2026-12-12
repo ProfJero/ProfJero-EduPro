@@ -18,6 +18,8 @@ export type ChallengeQuestion = AttemptQuestion & { correct?: boolean; answer?: 
 export type ChallengePayload = {
   id: string; title: string; class_id?: string; closes_at?: string; submitted: boolean;
   correct?: number; total?: number; points?: number; streak?: number; answers_open?: boolean; answers_open_at?: string;
+  /** 3.1: handed in offline and reached the server after close (practice only). */ late?: boolean;
+  /** 3.1: loaded from the copy on this phone. */ offline_copy?: boolean;
   questions: (Omit<ChallengeQuestion, 'response' | 'marks'> & { response?: Record<string, unknown> | null })[];
 };
 export type BoardRow = { rank: number; name: string; points: number; days: number; me: boolean; hidden: boolean };
