@@ -12,6 +12,7 @@ import { fmtTime } from '@/lib/dates';
 import { CorrectAnswer, isAnswered, QuestionInput, type AttemptQuestion } from '@/features/assessments/AttemptPage';
 import { call, type ChallengePayload } from './api';
 import { Leaderboard } from './Leaderboard';
+import { warmOfflinePages } from '@/lib/offline/warmPages';
 
 /** "9 pm", or "9:30 pm" (Ghana time = GMT; shown in the phone's time like the rest of the app). */
 const openTime = (iso?: string) => {
@@ -45,7 +46,7 @@ export function ChallengePage() {
         const r = await call<ChallengePayload>('start_daily_challenge', { p_id: challengeId });
         if (uid && offlineOn) {
           if (r.submitted) void offlineCopy.remove(uid, 'challenge', r.id);
-          else void offlineCopy.put(uid, 'challenge', r.id, r);
+          else { void offlineCopy.put(uid, 'challenge', r.id, r); warmOfflinePages(); }
         }
         return r;
       } catch (e) {

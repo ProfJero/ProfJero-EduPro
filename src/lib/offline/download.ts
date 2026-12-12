@@ -8,6 +8,7 @@ import { offlineImageUrl, isOfflineCapable } from '@/lib/media';
 import { usePublicSettings } from '@/features/administration/settings';
 import type { OutlineModule } from '@/features/courses/queries';
 import { addDownload, makeRoom, putImage, saveCourseOutline, saveLessonOffline, type DownloadItem, type OfflineBlock, type OfflineLesson } from './store';
+import { warmOfflinePages } from './warmPages';
 
 /** What an <img> asks for, so Cloudinary's automatic format picks the same small format (WebP/AVIF). */
 const IMG_ACCEPT = 'image/avif,image/webp,image/apng,image/*;q=0.8';
@@ -101,5 +102,6 @@ export async function saveDownload(uid: string, p: PreparedDownload, capBytes: n
   for (const l of p.lessons) await saveLessonOffline(uid, l);
   if (p.outline) await saveCourseOutline(uid, { courseId: p.item.courseId, title: p.item.courseTitle, savedAt: new Date().toISOString(), outline: p.outline });
   await addDownload(uid, { ...p.item, bytes: p.textBytes + imageBytes, savedAt: new Date().toISOString() });
+  warmOfflinePages();
   return removed;
 }

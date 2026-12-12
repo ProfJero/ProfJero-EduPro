@@ -3,7 +3,8 @@ import { useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/lib/supabase';
 import { useToast } from '@/components/ui';
 import { useAuth } from '@/features/authentication/AuthProvider';
-import { dequeue, offlineCopy, readHandIns, readQueue, removeHandIn, setOfflineQuiz, listOfflineQuizzes } from '@/lib/offline/store';
+import { dequeue, offlineCopy, readHandIns, readIndex, readQueue, removeHandIn, setOfflineQuiz, listOfflineQuizzes } from '@/lib/offline/store';
+import { warmOfflinePages } from '@/lib/offline/warmPages';
 import { rememberedOn } from '@/lib/features';
 import { deriveTitle } from '@/features/notes/NoteEditor';
 import { openNoteDrafts, saveNoteSynced, type NoteDraft } from '@/features/notes/notes';
@@ -128,7 +129,13 @@ export function useOfflineSync() {
     };
 
     void flush();
+    // Students with downloads keep the offline pages' code on the phone, also after an app update (a few seconds after
+    // start, so it never slows the first page; afterwards these files come from the phone, not the network).
+    const warm = window.setTimeout(() => {
+      if (!rememberedOn('offline_mode')) return;
+      void Promise.all([readIndex(uid), listOfflineQuizzes(uid)]).then(([d, q]) => { if (d.length || q.length) warmOfflinePages(); });
+    }, 5000);
     window.addEventListener('online', flush);
-    return () => window.removeEventListener('online', flush);
+    return () => { window.removeEventListener('online', flush); window.clearTimeout(warm); };
   }, [uid, qc]);
 }

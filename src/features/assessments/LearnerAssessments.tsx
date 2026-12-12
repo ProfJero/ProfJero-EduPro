@@ -14,6 +14,7 @@ import { useAuth } from '@/features/authentication/AuthProvider';
 import { useOnline } from '@/components/app/ConnectionBanner';
 import { listOfflineQuizzes, offlineCopy, setOfflineQuiz } from '@/lib/offline/store';
 import { useClientPage, type PagerState } from '@/lib/paging';
+import { warmOfflinePages } from '@/lib/offline/warmPages';
 
 export function LearnerAssessments() {
   const { data, isLoading } = useMyAssessments();
@@ -150,6 +151,7 @@ function OfflineQuizDownload({ assessmentId, title }: { assessmentId: string; ti
           const p = unwrap(await supabase.rpc('get_attempt', { p_attempt: attemptId as string }));
           await offlineCopy.put(user.id, 'attempt', attemptId as string, p);
           await setOfflineQuiz(user.id, { assessmentId, attemptId: attemptId as string, title, savedAt: new Date().toISOString() });
+          warmOfflinePages();
           void saved.refetch();
           toast.success('Ready to answer offline', 'Open it any time, even without internet.');
         } catch (e) { toast.error('Could not download', errorMessage(e)); }
