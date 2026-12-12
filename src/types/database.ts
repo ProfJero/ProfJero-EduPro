@@ -303,14 +303,14 @@ isOneToOne: true
                   ]
                 },"assessments": {
                   Row: {
-                    "alert_teachers": boolean,"class_id": string | null,"closes_at": string | null,"course_id": string | null,"created_at": string,"created_by": string,"duration_minutes": number | null,"id": string,"instructions": string,"integrity": NonNullable<Json>,"kind": string,"max_attempts": number,"opens_at": string | null,"pass_mark_pct": number,"questions_per_page": number,"results_released": boolean,"results_visibility": Database["public"]['Enums']["results_visibility"],"show_correct_answers": boolean,"shuffle_options": boolean,"shuffle_questions": boolean,"status": Database["public"]['Enums']["content_status"],"title": string,"updated_at": string,"weight": number
+                    "alert_teachers": boolean,"class_id": string | null,"closes_at": string | null,"course_id": string | null,"created_at": string,"created_by": string,"duration_minutes": number | null,"id": string,"instructions": string,"integrity": NonNullable<Json>,"kind": string,"max_attempts": number,"opens_at": string | null,"pass_mark_pct": number,"questions_per_page": number,"results_released": boolean,"results_visibility": Database["public"]['Enums']["results_visibility"],"show_correct_answers": boolean,"shuffle_options": boolean,"shuffle_questions": boolean,"status": Database["public"]['Enums']["content_status"],"title": string,"updated_at": string,"use_for_revision": boolean | null,"weight": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "alert_teachers"?: boolean,"class_id"?: string | null,"closes_at"?: string | null,"course_id"?: string | null,"created_at"?: string,"created_by": string,"duration_minutes"?: number | null,"id"?: string,"instructions"?: string,"integrity"?: NonNullable<Json>,"kind"?: string,"max_attempts"?: number,"opens_at"?: string | null,"pass_mark_pct"?: number,"questions_per_page"?: number,"results_released"?: boolean,"results_visibility"?: Database["public"]['Enums']["results_visibility"],"show_correct_answers"?: boolean,"shuffle_options"?: boolean,"shuffle_questions"?: boolean,"status"?: Database["public"]['Enums']["content_status"],"title": string,"updated_at"?: string,"weight"?: number
+                    "alert_teachers"?: boolean,"class_id"?: string | null,"closes_at"?: string | null,"course_id"?: string | null,"created_at"?: string,"created_by": string,"duration_minutes"?: number | null,"id"?: string,"instructions"?: string,"integrity"?: NonNullable<Json>,"kind"?: string,"max_attempts"?: number,"opens_at"?: string | null,"pass_mark_pct"?: number,"questions_per_page"?: number,"results_released"?: boolean,"results_visibility"?: Database["public"]['Enums']["results_visibility"],"show_correct_answers"?: boolean,"shuffle_options"?: boolean,"shuffle_questions"?: boolean,"status"?: Database["public"]['Enums']["content_status"],"title": string,"updated_at"?: string,"use_for_revision"?: boolean | null,"weight"?: number
                   }
                   Update: {
-                    "alert_teachers"?: boolean,"class_id"?: string | null,"closes_at"?: string | null,"course_id"?: string | null,"created_at"?: string,"created_by"?: string,"duration_minutes"?: number | null,"id"?: string,"instructions"?: string,"integrity"?: NonNullable<Json>,"kind"?: string,"max_attempts"?: number,"opens_at"?: string | null,"pass_mark_pct"?: number,"questions_per_page"?: number,"results_released"?: boolean,"results_visibility"?: Database["public"]['Enums']["results_visibility"],"show_correct_answers"?: boolean,"shuffle_options"?: boolean,"shuffle_questions"?: boolean,"status"?: Database["public"]['Enums']["content_status"],"title"?: string,"updated_at"?: string,"weight"?: number
+                    "alert_teachers"?: boolean,"class_id"?: string | null,"closes_at"?: string | null,"course_id"?: string | null,"created_at"?: string,"created_by"?: string,"duration_minutes"?: number | null,"id"?: string,"instructions"?: string,"integrity"?: NonNullable<Json>,"kind"?: string,"max_attempts"?: number,"opens_at"?: string | null,"pass_mark_pct"?: number,"questions_per_page"?: number,"results_released"?: boolean,"results_visibility"?: Database["public"]['Enums']["results_visibility"],"show_correct_answers"?: boolean,"shuffle_options"?: boolean,"shuffle_questions"?: boolean,"status"?: Database["public"]['Enums']["content_status"],"title"?: string,"updated_at"?: string,"use_for_revision"?: boolean | null,"weight"?: number
                   }
                   Relationships: [
                     {
@@ -1913,6 +1913,26 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"revision_items": {
+                  Row: {
+                    "created_at": string,"due_on": string,"interval_days": number,"last_seen_on": string | null,"question_id": string,"source": string,"source_id": string,"updated_at": string,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"due_on": string,"interval_days"?: number,"last_seen_on"?: string | null,"question_id": string,"source": string,"source_id": string,"updated_at"?: string,"user_id": string
+                  }
+                  Update: {
+                    "created_at"?: string,"due_on"?: string,"interval_days"?: number,"last_seen_on"?: string | null,"question_id"?: string,"source"?: string,"source_id"?: string,"updated_at"?: string,"user_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "revision_items_question_id_fkey"
+      columns: ["question_id"]
+isOneToOne: false
+      referencedRelation: "questions"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"rubric_criteria": {
                   Row: {
                     "assignment_id": string,"description": string | null,"id": string,"max_points": number,"position": number,"title": string
@@ -2790,6 +2810,12 @@ isOneToOne: false
                            },
 "review_school":
 { Args: { "p_approve": boolean,"p_notes"?: string,"p_school": string }; Returns: undefined
+                           },
+"revision_answer":
+{ Args: { "p_question": string,"p_response": Json }; Returns: Json
+                           },
+"revision_today":
+{ Args: Record<PropertyKey, never>; Returns: Json
                            },
 "revoke_subscription":
 { Args: { "p_reason"?: string,"p_subscription": string }; Returns: undefined

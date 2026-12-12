@@ -179,3 +179,62 @@ test('2.3 Rankings: a lesson earns XP once, the learner sees their place and "Re
     await db.end();
   }
 });
+
+test('2.4 Revise: Home shows what is due; one at a time, wrong shows the answer and explanation, right comes back later; the teacher sees the exam default', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const pg = (await import('pg')).default;
+  const db = new pg.Client({ connectionString: process.env.DB_URL ?? 'postgresql://postgres:postgres@127.0.0.1:54322/postgres' });
+  await db.connect();
+  const KOFI = '00000000-0000-4000-a000-000000000007'; const TEACHER = '00000000-0000-4000-a000-000000000006';
+  const BANK = '00000000-0000-4000-e000-0000000025b0';
+  const id = (k: string, i: number) => `00000000-0000-4000-${k}-0000000025${String(i).padStart(2, '0')}`;
+  await db.query(`insert into public.question_banks (id, title, owner_id, school_id) values ($1, 'E2E revise bank', $2, '00000000-0000-4000-b000-000000000001') on conflict do nothing`, [BANK, TEACHER]);
+  for (let i = 1; i <= 2; i++) {
+    await db.query(`insert into public.questions (id, bank_id, type, prompt, explanation) values ($1, $2, 'multiple_choice', $3, 'Plants make food in the leaves.') on conflict do nothing`, [id('e100', i), BANK, `Where do plants make food? (${i})`]);
+    await db.query(`insert into public.question_options (id, question_id, label, position) values ($1, $3, 'Leaves', 0), ($2, $3, 'Roots', 1) on conflict do nothing`, [id('e200', i), id('e201', i), id('e100', i)]);
+    await db.query(`insert into public.question_answer_keys (question_id, answer) values ($1, $2) on conflict do nothing`, [id('e100', i), { correct: [id('e200', i)] }]);
+    await db.query(`insert into public.revision_items (user_id, question_id, source, source_id, due_on) values ($1, $2, 'assessment', $2, private.accra_today()) on conflict (user_id, question_id) do update set due_on = private.accra_today(), interval_days = 0`, [KOFI, id('e100', i)]);
+  }
+  await db.query(`update public.platform_settings set value = 'true' where key = 'features.revision'`);
+  try {
+    const { page: l, ctx: lc } = await asUser(browser, 'student@profjero.test');
+    await l.goto('/learn');
+    const card = l.getByTestId('revise-card');
+    await expect(card).toContainText('Revise · 2 questions today');
+    await card.getByRole('link').click();
+    await expect(l.getByTestId('revise-progress')).toHaveText('Question 1 of 2');
+    const qcard = l.getByTestId('revise-question');
+    await qcard.getByText('Roots').click();
+    await l.getByTestId('revise-check').click();
+    await expect(l.getByTestId('revise-result')).toContainText('Not quite. It comes back tomorrow.');
+    await expect(l.getByTestId('revise-result')).toContainText('Leaves');
+    await expect(l.getByTestId('revise-result')).toContainText('Plants make food in the leaves.');
+    await l.getByTestId('revise-next').click();
+    await qcard.getByText('Leaves').click();
+    await l.getByTestId('revise-check').click();
+    await expect(l.getByTestId('revise-result')).toContainText('Right! It comes back tomorrow.');
+    await l.getByTestId('revise-next').click();
+    await expect(l.getByTestId('revise-done')).toContainText('Done for today: 1 of 2 right');
+    const due = (await db.query(`select count(*)::int n from public.revision_items where user_id = $1 and due_on <= private.accra_today() and question_id = any($2)`, [KOFI, [id('e100', 1), id('e100', 2)]])).rows[0].n;
+    expect(due).toBe(0);
+    await l.goto('/learn');
+    await expect(l.getByTestId('revise-card')).toHaveCount(0);
+    await lc.close();
+
+    // Teacher: the setting is on for a quiz, off by default for an exam.
+    const { page: t, ctx: tc } = await asUser(browser, 'schoolteacher@profjero.test');
+    const A = id('e300', 1);
+    await db.query(`insert into public.assessments (id, title, kind, class_id, created_by, status) values ($1, 'E2E revise exam', 'exam', '00000000-0000-4000-c000-000000000010', $2, 'draft') on conflict do nothing`, [A, TEACHER]);
+    await t.goto(`/teach/assessments/${A}?tab=settings`);
+    const box = t.getByTestId('use-for-revision');
+    await expect(box).not.toBeChecked();
+    await box.check();
+    await t.getByRole('button', { name: 'Save settings' }).click();
+    await expect.poll(async () => (await db.query(`select use_for_revision from public.assessments where id = $1`, [A])).rows[0].use_for_revision).toBe(true);
+    await tc.close();
+  } finally {
+    await db.query(`update public.platform_settings set value = 'false' where key = 'features.revision'`);
+    await db.query(`delete from public.revision_items where user_id = $1`, [KOFI]);
+    await db.end();
+  }
+});

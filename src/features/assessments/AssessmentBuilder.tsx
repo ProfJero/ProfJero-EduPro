@@ -19,7 +19,7 @@ type A = {
   id: string; title: string; instructions: string; kind: string; course_id: string | null; class_id: string | null; opens_at: string | null; closes_at: string | null;
   duration_minutes: number | null; pass_mark_pct: number; max_attempts: number; shuffle_questions: boolean; shuffle_options: boolean;
   results_visibility: 'immediate' | 'after_close' | 'manual'; show_correct_answers: boolean; results_released: boolean; status: 'draft' | 'in_review' | 'published' | 'unpublished' | 'archived';
-  integrity?: Partial<IntegritySettings>; questions_per_page?: number; alert_teachers?: boolean;
+  integrity?: Partial<IntegritySettings>; questions_per_page?: number; alert_teachers?: boolean; use_for_revision?: boolean | null;
 };
 type AQ = { question_id: string; position: number; marks_override: number | null; question: { prompt: string; type: string; marks: number } | null };
 
@@ -36,6 +36,7 @@ export function AssessmentBuilder() {
   const live = useFeature('live_monitor');
   const integDefaults = useIntegrityDefaults();
   const tools = useFeature('teacher_tools');
+  const revision = useFeature('revision');
   const [copying, setCopying] = useState(false);
   useEffect(() => { if (aQ.data) setForm(aQ.data); }, [aQ.data]);
   if (aQ.isLoading || !form) return aQ.isLoading ? <LoadingBlock /> : <EmptyState title="Assessment not found" />;
@@ -123,6 +124,11 @@ export function AssessmentBuilder() {
             <Checkbox label="Shuffle question order for each learner" checked={form.shuffle_questions} onChange={(e) => f('shuffle_questions', e.target.checked)} />
             <Checkbox label="Shuffle answer options" checked={form.shuffle_options} onChange={(e) => f('shuffle_options', e.target.checked)} />
             <Checkbox label="Show correct answers & explanations with results" checked={form.show_correct_answers} onChange={(e) => f('show_correct_answers', e.target.checked)} />
+            {revision.on && (
+              <Checkbox label="Use wrong answers for revision" data-testid="use-for-revision"
+                description={form.show_correct_answers ? 'After this closes for everyone (including extended deadlines), each student’s wrong answers come back in their Revise practice. Off by default for exams.' : 'Needs “Show correct answers” on.'}
+                checked={form.use_for_revision ?? form.kind !== 'exam'} onChange={(e) => f('use_for_revision', e.target.checked)} />
+            )}
             {integ.visible ? (
               <section className="space-y-4 border-t border-ink-100 pt-5">
                 <div className="flex flex-wrap items-center gap-2"><h2 className="text-lg font-extrabold">Integrity</h2><span className="flex-1" />

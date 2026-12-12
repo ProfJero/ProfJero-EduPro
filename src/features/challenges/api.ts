@@ -13,7 +13,7 @@ const rpc = async <T,>(fn: string, args: Record<string, unknown> = {}): Promise<
 export const call = rpc;
 
 export type TodayChallenge = { id: string; title: string; class_id: string; class_name: string; opens_at: string; closes_at: string; questions: number; open: boolean; done: boolean; correct: number | null; total: number | null };
-export type MyChallenges = { enabled: boolean; streak?: number; today?: TodayChallenge[] };
+export type MyChallenges = { enabled: boolean; streak?: number; today?: TodayChallenge[]; revision_due?: number };
 export type ChallengeQuestion = AttemptQuestion & { correct?: boolean; answer?: Record<string, unknown> | null };
 export type ChallengePayload = {
   id: string; title: string; class_id?: string; closes_at?: string; submitted: boolean;
@@ -26,10 +26,11 @@ export type ClassChallenge = { id: string; title: string; day: string; opens_at:
 export type ClassChallenges = { emails_off: boolean; students: number; challenges: ClassChallenge[] };
 export type EmailPref = { available: boolean; status: 'off' | 'pending' | 'on'; email: string | null; hide_name: boolean };
 
-/** Home card: one small request, only while the switch is on. */
+/** Home cards (daily challenge, revision count): one small request, only while either switch is on. */
 export function useMyChallenges() {
-  const { on } = useFeature('daily_challenges');
-  return useQuery({ queryKey: ['my-challenges'], enabled: on, staleTime: 60_000, queryFn: () => rpc<MyChallenges>('my_daily_challenges') });
+  const challenges = useFeature('daily_challenges');
+  const revision = useFeature('revision');
+  return useQuery({ queryKey: ['my-challenges'], enabled: challenges.on || revision.on, staleTime: 60_000, queryFn: () => rpc<MyChallenges>('my_daily_challenges') });
 }
 export function useBoard(classId: string, enabled = true) {
   return useQuery({ queryKey: ['challenge-board', classId], enabled, queryFn: () => rpc<Board>('challenge_leaderboard', { p_class: classId }) });
