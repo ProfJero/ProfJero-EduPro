@@ -58,3 +58,47 @@ test('Usage limits opens when something was used this week but not yet today (th
     await db.end();
   }
 });
+
+test('Code Lab preview is sandboxed: learner code cannot read the login, cookies or stored data', async ({ browser }) => {
+  const { page, ctx } = await asUser(browser, 'student@profjero.test');
+  page.on('dialog', (d) => void d.accept());
+  await page.goto('/lab/code');
+  await page.getByRole('button', { name: /^Language:/ }).click();
+  await page.getByRole('menuitem', { name: /HTML\/CSS\/JS/ }).click();
+  const frame = page.locator('iframe[title="Web preview"]');
+  await expect(frame).toBeVisible({ timeout: 15_000 });
+  // The real preview frame: same-origin URL, sandboxed WITHOUT allow-same-origin.
+  expect(await frame.getAttribute('src')).toBe('/lab-runner');
+  const sandbox = (await frame.getAttribute('sandbox')) ?? '';
+  expect(sandbox).toContain('allow-scripts');
+  expect(sandbox).not.toContain('allow-same-origin');
+
+  // Learner code, sent through the same message the app uses to render a preview.
+  const probe = `<script>
+    var r = {};
+    function t(k, f) { try { r[k] = 'READ: ' + String(f()).slice(0, 80); } catch (e) { r[k] = 'blocked (' + e.name + ')'; } }
+    t('origin', function () { return self.origin; });
+    t('localStorage', function () { return Object.keys(localStorage).join(',') || '(empty)'; });
+    t('sessionStorage', function () { return Object.keys(sessionStorage).join(',') || '(empty)'; });
+    t('cookie', function () { return document.cookie || '(empty)'; });
+    t('indexedDB', function () { indexedDB.open('probe'); return 'opened'; });
+    t('parentPage', function () { return parent.document.title; });
+    t('topStorage', function () { return Object.keys(top.localStorage).join(','); });
+    parent.postMessage({ __pje: 1, type: 'probe', text: JSON.stringify(r) }, '*');
+  </script>`;
+  const result = await page.evaluate(async (doc) => {
+    document.cookie = 'pje_probe=parent-secret; path=/';
+    const hasSession = Object.keys(localStorage).some((k) => k.startsWith('sb-') && k.endsWith('-auth-token'));
+    const f = document.querySelector<HTMLIFrameElement>('iframe[title="Web preview"]')!;
+    const got = new Promise<Record<string, string>>((resolve) => {
+      window.addEventListener('message', (e: MessageEvent<{ type?: string; text?: string }>) => { if (e.data?.type === 'probe') resolve(JSON.parse(e.data.text ?? '{}')); });
+    });
+    f.contentWindow!.postMessage({ __pjeRender: doc }, '*');
+    return { hasSession, probe: await got };
+  }, probe);
+  console.log('Code Lab sandbox probe:', JSON.stringify(result, null, 1));
+  expect(result.hasSession).toBe(true); // the main page really holds a login the probe could try to steal
+  expect(result.probe.origin).toBe('READ: null'); // opaque origin
+  for (const k of ['localStorage', 'sessionStorage', 'cookie', 'indexedDB', 'parentPage', 'topStorage']) expect(result.probe[k], k).toMatch(/^blocked/);
+  await ctx.close();
+});

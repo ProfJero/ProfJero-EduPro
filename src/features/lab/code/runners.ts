@@ -128,7 +128,6 @@ async function runSql(sql: string, onEvent: (e: RunEvent) => void) {
 // Compiled languages: executed by the API worker (Judge0-compatible service)
 // ---------------------------------------------------------------------------
 async function runRemote(lang: LangId, files: LabFile[], main: string, stdin: string, onEvent: (e: RunEvent) => void) {
-  if (!env.apiBase) return onEvent({ type: 'error', text: 'Running this language needs the ProfJero Edu code-execution service, which is not configured here. You can still write and save code.' });
   onEvent({ type: 'status', text: 'Compiling and running on the server…' });
   const { data } = await supabase.auth.getSession();
   try {

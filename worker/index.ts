@@ -18,7 +18,7 @@ export interface Env extends ApiEnv {
   ALLOWED_ORIGINS?: string; // comma separated, optional
   GOOGLE_CLIENT_ID?: string;
   ZOOM_CLIENT_ID?: string;
-  API_URL?: string; // the profjero-edu-api worker origin
+  API_URL?: string; // no longer used: the API is served by this worker (kept so an old Pages variable is harmless)
   GOOGLE_SITE_VERIFICATION?: string; // optional Search Console HTML-tag token
 }
 
@@ -152,7 +152,6 @@ function securityHeaders(res: Response, env: Env, isHtml: boolean): Response {
     const sb = sbUrl ? sbUrl.origin : 'https://*.supabase.co';
     const sbWs = sbUrl ? `${sbUrl.protocol === 'https:' ? 'wss' : 'ws'}://${sbUrl.host}` : 'wss://*.supabase.co';
     const secure = !sbUrl || sbUrl.protocol === 'https:';
-    const api = (() => { try { return new URL(env.API_URL || 'https://profjero-edu-api.profjerodigitalstudio.workers.dev').origin; } catch { return ''; } })();
     const cdn = 'https://cdn.jsdelivr.net';
     const jitsi = 'https://meet.jit.si https://8x8.vc';
     h.set('content-security-policy', [
@@ -162,8 +161,8 @@ function securityHeaders(res: Response, env: Env, isHtml: boolean): Response {
       `font-src 'self' data: https://fonts.gstatic.com ${cdn}`,
       "img-src 'self' data: blob: https:",
       "media-src 'self' https://res.cloudinary.com https:",
-      `connect-src 'self' ${sb} ${sbWs} https://api.cloudinary.com https://res.cloudinary.com https://fonts.googleapis.com https://fonts.gstatic.com ${cdn} ${api}`,
-      `frame-src ${api} ${jitsi} https://www.youtube-nocookie.com https://www.youtube.com https://player.vimeo.com https://drive.google.com https://docs.google.com https://phet.colorado.edu https://www.geogebra.org https://www.desmos.com https://trinket.io https://codepen.io https://replit.com https://onecompiler.com https://www.canva.com https://h5p.org https://scratch.mit.edu`,
+      `connect-src 'self' ${sb} ${sbWs} https://api.cloudinary.com https://res.cloudinary.com https://fonts.googleapis.com https://fonts.gstatic.com ${cdn}`,
+      `frame-src 'self' ${jitsi} https://www.youtube-nocookie.com https://www.youtube.com https://player.vimeo.com https://drive.google.com https://docs.google.com https://phet.colorado.edu https://www.geogebra.org https://www.desmos.com https://trinket.io https://codepen.io https://replit.com https://onecompiler.com https://www.canva.com https://h5p.org https://scratch.mit.edu`,
       `worker-src 'self' blob: ${cdn}`,
       "manifest-src 'self'",
       "base-uri 'self'",

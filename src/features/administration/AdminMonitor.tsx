@@ -21,7 +21,7 @@ export function AdminMonitor() {
   const qc = useQueryClient();
   const [run, setRun] = useState(0);
   const mon = useQuery({ queryKey: ['owner-monitor', run], enabled: run > 0, staleTime: Infinity, gcTime: 10 * 60_000, queryFn: async () => unwrap(await supabase.rpc('owner_system_monitor')) as unknown as Monitor });
-  const api = useQuery({ queryKey: ['owner-monitor-api', run], enabled: run > 0 && Boolean(env.apiBase), staleTime: Infinity, retry: false,
+  const api = useQuery({ queryKey: ['owner-monitor-api', run], enabled: run > 0, staleTime: Infinity, retry: false,
     queryFn: async () => { const t0 = performance.now(); const r = await fetch(`${env.apiBase}/api/health`); return { ok: r.ok, ms: Math.round(performance.now() - t0), features: ((await r.json()) as { features: Record<string, boolean> }).features }; } });
   const errors = useQuery({ queryKey: ['owner-errors', run], enabled: run > 0, staleTime: Infinity, queryFn: async () => (unwrap(await supabase.from('client_errors').select('id, message, url, os_name, os_version, created_at').order('created_at', { ascending: false }).limit(10)) ?? []).map((e) => ({ ...e, count: 1, path: e.url, last_seen_at: e.created_at, user_agent: `${e.os_name ?? ''} ${e.os_version ?? ''}`.trim(), fingerprint: String(e.id), day: e.created_at.slice(0, 10), stack: null, release: null, users: null })) });
   const house = useMutation({

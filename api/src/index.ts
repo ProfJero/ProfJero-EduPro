@@ -1,5 +1,5 @@
 /**
- * ProfJero Edu API worker (profjero-edu-api).
+ * ProfJero Edu API (served by the Pages worker, dist/_worker.js, on the site's own origin).
  * AI Companion & Resource Studio, Web Push dispatch, live-class providers
  * (Zoom, Google Meet, Jitsi/JaaS), server code execution and the Code Lab
  * preview sandbox. All privileged credentials live here as Worker secrets.

@@ -17,19 +17,17 @@ const ITEMS: { key: string; name: string; what: string; secrets: string }[] = [
 ];
 
 export function AdminIntegrations() {
+  // One request: the site's own worker reports every integration (it runs the API itself).
   const h = useQuery({
-    queryKey: ['api-health'], enabled: Boolean(env.apiBase), retry: false,
-    queryFn: async () => { const r = await fetch(`${env.apiBase}/api/health`); if (!r.ok) throw new Error(`API returned ${r.status}`); return (await r.json()) as Health; },
+    queryKey: ['api-health'], retry: false,
+    queryFn: async () => { const r = await fetch(`${env.apiBase}/api/health`); if (!r.ok) throw new Error(`The site's API returned ${r.status}`); return (await r.json()) as Health; },
   });
-  const site = useQuery({ queryKey: ['site-health'], retry: false, queryFn: async () => { const r = await fetch('/api/health'); return r.ok ? ((await r.json()) as { cloudinary?: boolean }) : {}; } });
-  const features: Record<string, boolean> = { ...(h.data?.features ?? {}), cloudinary: Boolean(site.data?.cloudinary) };
+  const features: Record<string, boolean> = h.data?.features ?? {};
   return (
     <div className="space-y-5">
-      <PageHeader title="Integrations" description="Status of the ProfJero Edu API worker and the services it connects to. Secrets are set on the Cloudflare Worker — never in the website code."
-        actions={<Button variant="secondary" leftIcon={<RefreshCw className="h-4 w-4" />} onClick={() => { void h.refetch(); void site.refetch(); }} loading={h.isFetching}>Check again</Button>} />
-      {!env.apiBase ? <Alert tone="warning">VITE_API_BASE is not set, so the site can’t reach the API worker.</Alert>
-        : h.error ? <Alert tone="error" title="API unreachable">{(h.error as Error).message} — {env.apiBase}</Alert>
-        : <Alert tone="info">API worker: <code className="font-mono">{env.apiBase}</code></Alert>}
+      <PageHeader title="Integrations" description="Status of the services the site connects to. The API runs inside the site itself; secrets are set in Cloudflare Pages — never in the website code."
+        actions={<Button variant="secondary" leftIcon={<RefreshCw className="h-4 w-4" />} onClick={() => { void h.refetch(); }} loading={h.isFetching}>Check again</Button>} />
+      {h.error && <Alert tone="error" title="API unreachable">{(h.error as Error).message}</Alert>}
       <div className="grid gap-4 md:grid-cols-2">
         {ITEMS.map((i) => { const on = Boolean(features[i.key]); return (
           <Card key={i.key}><CardBody className="flex gap-3">
@@ -39,7 +37,7 @@ export function AdminIntegrations() {
           </CardBody></Card>
         ); })}
       </div>
-      <p className="text-sm text-ink-500">To add a secret: Cloudflare dashboard → Workers &amp; Pages → profjero-edu-api → Settings → Variables and secrets (type “Secret”). See docs/INTEGRATIONS.md.</p>
+      <p className="text-sm text-ink-500">To add a secret: Cloudflare dashboard → Workers &amp; Pages → profjero-edupro → Settings → Variables and Secrets (type “Secret”, for both Production and Preview). See docs/INTEGRATIONS.md.</p>
     </div>
   );
 }

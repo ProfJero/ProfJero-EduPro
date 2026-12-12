@@ -1,9 +1,10 @@
+import { env } from '@/lib/env';
 import { supabase } from '@/lib/supabase';
 
-// Hardcoded API Base to bypass Cloudflare VITE_ environment variable injection issues
-const API_BASE = 'https://profjero-edu-api.profjerodigitalstudio.workers.dev';
+// The AI routes are served by the site's own worker (same origin).
+const API_BASE = env.apiBase;
 
-export const aiAvailable = () => Boolean(API_BASE);
+export const aiAvailable = () => true;
 
 export type Citation = { code: string | null; title: string; kind?: string; framework?: string };
 export type ChatEvent =

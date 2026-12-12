@@ -1,5 +1,6 @@
-/** Sandboxed web-preview host for Code Lab (served from the API origin so
- *  learner code never runs under the main site's origin or CSP). */
+/** Web-preview host for Code Lab. It is served from the site itself, but the app always embeds it in an
+ *  iframe sandboxed WITHOUT allow-same-origin, so learner code runs in an opaque origin: it cannot read the
+ *  login, cookies, localStorage or the parent page. Only the site itself (or local dev) may frame it. */
 import type { Env } from './env';
 
 const PAGE = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Preview</title>
@@ -15,13 +16,12 @@ window.addEventListener('message',function(e){
 window.parent.postMessage({__pjeReady:1},'*');
 </script></body></html>`;
 
-export function labRunner(env: Env) {
-  const app = (env.APP_URL || 'https://profjero-edupro.pages.dev').replace(/\/$/, '');
+export function labRunner(_env: Env) {
   return new Response(PAGE, {
     headers: {
       'content-type': 'text/html; charset=utf-8',
       'cache-control': 'public, max-age=3600',
-      'content-security-policy': `default-src * data: blob: 'unsafe-inline' 'unsafe-eval'; frame-ancestors ${app} http://localhost:5173 http://localhost:4173 http://localhost:8788`,
+      'content-security-policy': `default-src * data: blob: 'unsafe-inline' 'unsafe-eval'; frame-ancestors 'self' http://localhost:5173 http://localhost:4173 http://localhost:8788`,
       'x-content-type-options': 'nosniff',
     },
   });

@@ -8,7 +8,7 @@ Never put a secret in a `VITE_` variable: those are embedded in the public JavaS
 |---|---|
 | `VITE_SUPABASE_URL` | Supabase project URL |
 | `VITE_SUPABASE_ANON_KEY` | Supabase publishable key (RLS protects data) |
-| `VITE_API_BASE` | API origin (`https://profjero-edu-api.profjerodigitalstudio.workers.dev`) |
+| `VITE_API_BASE` | Local development only (e.g. `http://localhost:8788` when running Vite separately). Ignored in builds: the app calls the API on its own origin. |
 | `VITE_VAPID_PUBLIC_KEY` | Web Push public key |
 | `VITE_CLOUDINARY_CLOUD_NAME` | Enables device uploads |
 | `NODE_VERSION` | `22` |
@@ -19,7 +19,7 @@ Never put a secret in a `VITE_` variable: those are embedded in the public JavaS
 |---|---|---|
 | `SUPABASE_URL`, `SUPABASE_ANON_KEY` | plain | verify sessions; every database call runs as the signed-in user (RLS) |
 | `APP_URL` | plain | OAuth redirect base, CORS |
-| `API_URL` | plain | allowed in the site's CSP (frames/connect) |
+| `API_URL` | plain | no longer used (the API is same-origin); can be deleted |
 | `ALLOWED_ORIGINS` | plain, optional | extra CORS origins (comma separated) |
 | `WORKER_SECRET` | **secret** | shared with `private.app_config` — push dispatch, OAuth state signing, provider token vault |
 | `ANTHROPIC_API_KEY` | **secret** | AI Companion and Resource Studio (model `claude-opus-5-5`) |

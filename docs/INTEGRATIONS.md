@@ -39,7 +39,7 @@ OAuth tokens are stored only in `private.provider_tokens` through `provider_stor
 Python (Pyodide), JavaScript/TypeScript, SQL (sql.js) and web projects run in the learner's browser (engines from cdn.jsdelivr.net, cached offline). C, C++, Java, C#, Go, Rust, PHP, Ruby and Kotlin run through a Judge0-compatible service: set `JUDGE0_URL` (self-hosted Judge0 CE, or RapidAPI with `JUDGE0_KEY` + `JUDGE0_KEY_HEADER=X-RapidAPI-Key`). Not provisioned (paid plans exist).
 
 ## Cloudflare
-Pages project `profjero-edupro` (Git-connected). `dist/_worker.js` serves the SPA, `/api/*` and `/lab-runner` (the Code Lab preview sandbox). Worker `profjero-edu-api` is the public API hostname and proxies to the app. `api/wrangler.toml` lets the API also be deployed as a standalone Worker if preferred.
+Pages project `profjero-edupro` (Git-connected). `dist/_worker.js` serves the SPA, `/api/*` and `/lab-runner` (the Code Lab preview sandbox). The app calls these on its own origin. The Code Lab preview is embedded in an iframe sandboxed **without** `allow-same-origin`, so learner code runs in an opaque origin and cannot read the login, cookies or stored data (tested in `tests/e2e/phase0.spec.ts`). `api/wrangler.toml` lets the API also be deployed as a standalone Worker if preferred.
 
 ## GitHub
 `.github/workflows/ci-deploy.yml`: lint → typecheck → unit tests → build; local Supabase → DB security tests → E2E.
