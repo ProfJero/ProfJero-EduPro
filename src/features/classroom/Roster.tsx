@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowDownAZ, Crown, Download, GraduationCap, Pencil, Plus, School, Search, Trash2, Users, X } from 'lucide-react';
 import { Alert, Avatar, Badge, Button, Card, CardBody, CardHeader, Checkbox, EmptyState, Input, LoadingBlock, Select, StickyToolbar, useToast } from '@/components/ui';
 import { supabase, unwrap } from '@/lib/supabase';
-import { fmtDate, fromNow } from '@/lib/dates';
+import { fmtDate } from '@/lib/dates';
 import { cn, errorMessage } from '@/lib/utils';
 import { useRoomMembers } from './ClassroomPanel';
 
@@ -24,6 +24,15 @@ export function useRoster(classId?: string, enabled = true) {
     queryKey: ['class-roster', classId], enabled: Boolean(classId) && enabled, staleTime: 30_000,
     queryFn: async () => (unwrap(await supabase.rpc('class_roster', { p_class: classId! })) ?? []) as RosterRow[],
   });
+}
+
+const DAY = 86_400_000;
+/** "Last active" is recorded at most once a day, when the app opens. */
+export const quiet = (seen: string | null) => !seen || Date.now() - new Date(seen).getTime() >= 7 * DAY;
+export function lastActive(seen: string | null) {
+  if (!seen) return 'not yet recorded';
+  const days = Math.floor((Date.now() - new Date(seen).getTime()) / DAY);
+  return days <= 0 ? 'today' : days === 1 ? 'yesterday' : `${days} days ago`;
 }
 
 /** Search + section filter shared by the register, roll call and score entry. */
@@ -62,6 +71,7 @@ export function ClassRoster({ classId, className, canEdit }: { classId: string; 
   const [section, setSection] = useState('all');
   const [group, setGroup] = useState('all');
   const [sort, setSort] = useState<Sort>('name');
+  const [activity, setActivity] = useState<'all' | 'quiet'>('all');
   const setSec = useMutation({
     mutationFn: async (v: { user: string; section: string | null }) => unwrap(await supabase.rpc('set_class_section', { p_class: classId, p_section: v.section as string, p_user: v.user })),
     onSuccess: () => void qc.invalidateQueries({ queryKey: ['class-roster', classId] }),
@@ -72,7 +82,8 @@ export function ClassRoster({ classId, className, canEdit }: { classId: string; 
   const shown = useMemo(() => {
     const list = rows.filter((r) => matchesSearch(r, q)
       && (section === 'all' || (section === 'none' ? !r.section_id : r.section_id === section))
-      && (group === 'all' || (group === 'none' ? !r.group_id : group === 'leaders' ? Boolean(r.leader_title || r.group_role === 'leader') : r.group_id === group)));
+      && (group === 'all' || (group === 'none' ? !r.group_id : group === 'leaders' ? Boolean(r.leader_title || r.group_role === 'leader') : r.group_id === group))
+      && (activity === 'all' || quiet(r.last_seen_at)));
     const by = (a: RosterRow, b: RosterRow) => a.full_name.localeCompare(b.full_name);
     return list.sort((a, b) => {
       switch (sort) {
@@ -84,7 +95,7 @@ export function ClassRoster({ classId, className, canEdit }: { classId: string; 
         default: return by(a, b);
       }
     });
-  }, [rows, q, section, group, sort]);
+  }, [rows, q, section, group, sort, activity]);
   const teachers = (members.data ?? []).filter((m) => m.member_role === 'teacher');
   const counts = (sections.data ?? []).map((s) => ({ ...s, n: rows.filter((r) => r.section_id === s.id).length }));
   const unsorted = rows.filter((r) => !r.section_id).length;
@@ -112,7 +123,7 @@ export function ClassRoster({ classId, className, canEdit }: { classId: string; 
           {q && <button onClick={() => setQ('')} className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-ink-400 hover:text-ink-700" aria-label="Clear search"><X className="h-4 w-4" /></button>}</div>
       </StickyToolbar>
       <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-end">
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:flex">
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:flex">
           <Select value={section} onChange={(e) => setSection(e.target.value)} aria-label="Filter by school class" className="lg:w-44">
             <option value="all">All school classes</option>{(sections.data ?? []).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}<option value="none">Not chosen yet</option>
           </Select>
@@ -120,7 +131,10 @@ export function ClassRoster({ classId, className, canEdit }: { classId: string; 
             <option value="all">Any group</option><option value="none">Not in a group</option><option value="leaders">Leaders only</option>
             {groups.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
           </Select>
-          <Select value={sort} onChange={(e) => setSort(e.target.value as Sort)} aria-label="Sort" className="col-span-2 sm:col-span-1 lg:w-44">{SORTS.map((s) => <option key={s.v} value={s.v}>{s.label}</option>)}</Select>
+          <Select value={activity} onChange={(e) => setActivity(e.target.value as 'all' | 'quiet')} aria-label="Filter by activity" className="lg:w-48" data-testid="roster-activity">
+            <option value="all">Any activity</option><option value="quiet">Not active for 7+ days</option>
+          </Select>
+          <Select value={sort} onChange={(e) => setSort(e.target.value as Sort)} aria-label="Sort" className="lg:w-44">{SORTS.map((s) => <option key={s.v} value={s.v}>{s.label}</option>)}</Select>
         </div>
         <Button variant="secondary" leftIcon={<Download className="h-4 w-4" />} onClick={() => downloadCsv(`${className.replace(/[^\w]+/g, '-')}-students.csv`, [
           ['Full name', 'Display name', 'School class', 'Group', 'Leader', 'Joined', 'Last active'],
@@ -137,7 +151,8 @@ export function ClassRoster({ classId, className, canEdit }: { classId: string; 
               <Avatar name={r.full_name} src={r.avatar_url} size={40} />
               <div className="min-w-0 flex-1 basis-40">
                 <p className="truncate font-semibold">{r.full_name}{r.is_guest && <Badge className="ml-2">Guest</Badge>}</p>
-                <p className="truncate text-xs text-ink-500">{r.display_name && r.display_name !== r.full_name ? <>Goes by <b>{r.display_name}</b> · </> : null}Joined {fmtDate(r.joined_at)}{r.last_seen_at ? ` · active ${fromNow(r.last_seen_at)}` : ''}</p>
+                <p className="truncate text-xs text-ink-500">{r.display_name && r.display_name !== r.full_name ? <>Goes by <b>{r.display_name}</b> · </> : null}Joined {fmtDate(r.joined_at)}</p>
+                <p className={`text-xs ${quiet(r.last_seen_at) ? 'font-semibold text-amber-700' : 'text-ink-500'}`} data-testid="last-active">Last active: {lastActive(r.last_seen_at)}</p>
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
                 {r.leader_title && <Badge tone="amber" icon={<Crown className="h-3 w-3" />}>{r.leader_title}</Badge>}

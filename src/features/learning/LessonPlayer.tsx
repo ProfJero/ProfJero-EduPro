@@ -61,10 +61,8 @@ export function LessonPlayer() {
     queryFn: async () => Boolean(unwrap(await supabase.from('bookmarks').select('lesson_id').eq('lesson_id', lessonId!).eq('user_id', user!.id).maybeSingle())),
   });
 
-  useEffect(() => {
-    if (enrolled && lessonId && online) void supabase.rpc('touch_lesson', { p_lesson: lessonId });
-    window.scrollTo({ top: 0 });
-  }, [enrolled, lessonId, online]);
+  // "Resume" is saved by complete_lesson (no request when a lesson is only opened).
+  useEffect(() => { window.scrollTo({ top: 0 }); }, [lessonId]);
 
   const presence = useClassPresence('course', courseId, { role: 'learner', where: lessonId, enabled: enrolled && online });
   const studyingHere = presence.members.filter((m) => m.where === lessonId && m.user_id !== user?.id);

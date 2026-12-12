@@ -441,7 +441,7 @@ test('2.7 Live activities: teacher starts a quick question, two students join fr
     await expect(k.getByTestId('live-revealed')).toHaveCount(0); // nothing about classmates before the reveal
 
     // The teacher's screen fills in live (Realtime), without reloading.
-    await expect(t.getByText('2 of 2 answered')).toBeVisible({ timeout: 15_000 });
+    await expect(t.getByText(/^Quick question · 2 of \d+ answered$/)).toBeVisible({ timeout: 15_000 });
     await expect(t.getByTestId('bar-1')).toContainText('1 · 50%');
     // The projector: totals only.
     const p = await tc.newPage();

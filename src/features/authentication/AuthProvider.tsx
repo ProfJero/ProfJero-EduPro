@@ -63,10 +63,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => { setUserTimezone(profileQ.data?.timezone); }, [profileQ.data?.timezone]);
 
-  // Lightweight presence of "last seen" for teacher dashboards (once per session).
+  // "Last active" is stamped by my_context (at most once a day), so no separate request here.
   useEffect(() => {
     if (!uid) return;
-    void supabase.from('profiles').update({ last_seen_at: new Date().toISOString() }).eq('id', uid);
     void syncPush();
   }, [uid]);
 

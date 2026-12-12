@@ -21,7 +21,8 @@ export function PrefsSync() {
     if (!profile || loadedFor.current !== profile.id) return;
     clearTimeout(timer.current);
     timer.current = setTimeout(() => {
-      void supabase.from('profiles').update({ preferences: prefs as never }).eq('id', profile.id);
+      // A Supabase request is only sent once then()/await is called.
+      supabase.from('profiles').update({ preferences: prefs as never }).eq('id', profile.id).then(() => undefined, () => undefined);
     }, 1500);
     return () => clearTimeout(timer.current);
   }, [prefs, profile]);
