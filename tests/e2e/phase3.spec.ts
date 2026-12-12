@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { asUser } from './helpers';
+import { asUser, login } from './helpers';
 
 const DB_URL = process.env.DB_URL ?? 'postgresql://postgres:postgres@127.0.0.1:54322/postgres';
 /** Client-side navigation (what tapping a link does), so it works without the network. */
@@ -151,6 +151,30 @@ test('3.1 Offline mode: "connected" but nothing loads (data used up) is treated 
     await sc.unroute(db54321);
     await expect(s.getByTestId('offline-bar')).toHaveCount(0, { timeout: 45_000 });
     await sc.close();
+  } finally {
+    await db.query(`update public.platform_settings set value = 'false' where key = 'features.offline_mode';`);
+    await db.end();
+  }
+});
+
+test('3.1 Offline mode: Settings › Offline tells iPhone users to add the app to the Home Screen; Android users do not see it', async ({ browser }) => {
+  const pg = (await import('pg')).default;
+  const db = new pg.Client({ connectionString: DB_URL });
+  await db.connect();
+  await db.query(`update public.platform_settings set value = 'true' where key = 'features.offline_mode';`);
+  try {
+    const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 16_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.6 Mobile/15E148 Safari/604.1';
+    const ANDROID = 'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36';
+    for (const [ua, shown] of [[IPHONE, 1], [ANDROID, 0]] as const) {
+      const ctx = await browser.newContext({ userAgent: ua, viewport: { width: 390, height: 844 } });
+      const p = await ctx.newPage();
+      await login(p, 'student@profjero.test');
+      await p.goto('/settings?tab=offline');
+      await expect(p.getByTestId('offline-used')).toBeVisible();
+      await expect(p.getByTestId('offline-ios-note')).toHaveCount(shown);
+      if (shown) await expect(p.getByTestId('offline-ios-note')).toContainText('add ProfJero EduPro to your Home Screen so downloads aren’t removed after a week without use.');
+      await ctx.close();
+    }
   } finally {
     await db.query(`update public.platform_settings set value = 'false' where key = 'features.offline_mode';`);
     await db.end();

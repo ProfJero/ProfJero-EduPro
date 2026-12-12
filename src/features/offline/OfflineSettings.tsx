@@ -2,12 +2,14 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { BookOpen, CloudOff, Library, Trash2, Upload } from 'lucide-react';
-import { Button, Card, CardBody, CardHeader, ConfirmDialog, EmptyState, useToast } from '@/components/ui';
+import { Alert, Button, Card, CardBody, CardHeader, ConfirmDialog, EmptyState, useToast } from '@/components/ui';
 import { fromNow } from '@/lib/dates';
 import { useAuth } from '@/features/authentication/AuthProvider';
 import { fmtMb, readHandIns, removeAllDownloads, removeDownload, type QueuedHandIn } from '@/lib/offline/store';
 import { useOfflineLimit } from '@/lib/offline/download';
 import { useDownloads } from './DownloadButton';
+import { isIOS } from '@/features/assessments/integrity';
+import { isStandalone } from '@/lib/push';
 
 /** Hand-ins kept on this phone until they reach the server. */
 export function useQueuedHandIns() {
@@ -44,6 +46,7 @@ export function OfflineSettings() {
       <Card>
         <CardHeader title="Downloads on this phone" description="Lessons and courses you can open without internet. They are removed when you sign out." />
         <CardBody className="space-y-4">
+          {isIOS() && !isStandalone() && <div data-testid="offline-ios-note"><Alert tone="info">On iPhone, add ProfJero EduPro to your Home Screen so downloads aren’t removed after a week without use.</Alert></div>}
           <div>
             <div className="flex items-baseline justify-between text-sm"><span className="font-semibold" data-testid="offline-used">{fmtMb(used)} of {limit.maxMb} MB used</span><span className="text-ink-500">{pct}%</span></div>
             <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-ink-100" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label="Space used by downloads">
