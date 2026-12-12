@@ -93,7 +93,9 @@ test('Code Lab preview is sandboxed: learner code cannot read the login, cookies
     const got = new Promise<Record<string, string>>((resolve) => {
       window.addEventListener('message', (e: MessageEvent<{ type?: string; text?: string }>) => { if (e.data?.type === 'probe') resolve(JSON.parse(e.data.text ?? '{}')); });
     });
-    f.contentWindow!.postMessage({ __pjeRender: doc }, '*');
+    // The frame may still be loading: resend until the probe answers (as the app does on load).
+    let done = false; void got.then(() => { done = true; });
+    for (let i = 0; i < 40 && !done; i++) { f.contentWindow!.postMessage({ __pjeRender: doc }, '*'); await new Promise((ok) => setTimeout(ok, 250)); }
     return { hasSession, probe: await got };
   }, probe);
   console.log('Code Lab sandbox probe:', JSON.stringify(result, null, 1));
