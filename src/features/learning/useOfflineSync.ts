@@ -8,6 +8,7 @@ import { warmOfflinePages } from '@/lib/offline/warmPages';
 import { rememberedOn } from '@/lib/features';
 import { deriveTitle } from '@/features/notes/NoteEditor';
 import { openNoteDrafts, saveNoteSynced, type NoteDraft } from '@/features/notes/notes';
+import { isOnline } from '@/lib/connection';
 
 const isNetwork = (m: string) => /fetch|network|load failed|timed? ?out/i.test(m);
 type LooseRpc = (fn: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { message: string; code?: string } | null }>;
@@ -34,7 +35,7 @@ export function useOfflineSync() {
     };
     let running = false;
     const flush = async () => {
-      if (!navigator.onLine || running) return;
+      if (!isOnline() || running) return;
       running = true;
       try {
         await flushCompletions(uid);

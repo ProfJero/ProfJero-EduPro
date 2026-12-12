@@ -113,3 +113,46 @@ test('3.1 Offline mode: download a course and a practice quiz, read and answer o
     await db.end();
   }
 });
+
+test('3.1 Offline mode: "connected" but nothing loads (data used up) is treated as offline, and it recovers by itself', async ({ browser }) => {
+  test.setTimeout(150_000);
+  const pg = (await import('pg')).default;
+  const db = new pg.Client({ connectionString: DB_URL });
+  await db.connect();
+  const PY = '00000000-0000-4000-d000-000000000001'; const L2 = '00000000-0000-4000-d200-000000000002';
+  const STUDENT = '00000000-0000-4000-a000-000000000007';
+  await db.query(`
+    insert into public.course_enrolments (course_id, user_id) values ('${PY}', '${STUDENT}') on conflict (course_id, user_id) do update set status = 'active';
+    update public.platform_settings set value = 'true' where key = 'features.offline_mode';`);
+  try {
+    const { page: s, ctx: sc } = await asUser(browser, 'student@profjero.test');
+    await s.setViewportSize({ width: 390, height: 844 });
+    await s.goto(`/learn/courses/${PY}/lessons/${L2}`);
+    await s.getByTestId('download-lesson').first().click();
+    await s.getByRole('dialog').getByRole('button', { name: /^Download / }).click();
+    await expect(s.getByTestId('download-done').first()).toBeVisible();
+    await s.goto('/learn');
+    await expect(s.getByTestId('offline-bar')).toHaveCount(0);
+
+    // The phone still says "connected", but no request to the server gets through.
+    const db54321 = /127\.0\.0\.1:54321|localhost:54321/;
+    await sc.route(db54321, (r) => r.abort('internetdisconnected'));
+    expect(await s.evaluate(() => navigator.onLine)).toBe(true);
+    await go(s, `/learn/courses/${PY}`);
+    await expect(s.getByTestId('offline-bar')).toBeVisible();
+    await go(s, `/learn/courses/${PY}/lessons/${L2}`);
+    await expect(s.getByText('A variable is a name that refers to a value.')).toBeVisible();
+    // Closing and reopening the app in this state: it opens, signed in, with the offline bar and the lesson.
+    await s.reload();
+    await expect(s.getByText('A variable is a name that refers to a value.')).toBeVisible();
+    await expect(s.getByTestId('offline-bar')).toBeVisible();
+
+    // The data comes back: within about 30 seconds the app notices by itself and the bar goes.
+    await sc.unroute(db54321);
+    await expect(s.getByTestId('offline-bar')).toHaveCount(0, { timeout: 45_000 });
+    await sc.close();
+  } finally {
+    await db.query(`update public.platform_settings set value = 'false' where key = 'features.offline_mode';`);
+    await db.end();
+  }
+});

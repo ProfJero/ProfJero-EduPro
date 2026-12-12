@@ -9,6 +9,7 @@ import { useAuth } from '@/features/authentication/AuthProvider';
 import { rememberedOn } from '@/lib/features';
 import { offlineCopy } from '@/lib/offline/store';
 import { fmt, noteWhere, openNoteDrafts, saveNoteSynced, type Note, type NoteDraft } from './notes';
+import { isOnline } from '@/lib/connection';
 
 /** Save after this long without typing (not on every keystroke). */
 export const AUTOSAVE_MS = 10_000;
@@ -71,7 +72,7 @@ export function NoteEditor({ note, courseId = null, lessonId = null, maxNote, on
     window.clearTimeout(timer.current);
     if (!dirty.current || gone.current) return;
     if (saving.current) { again.current = true; return; }
-    if (!navigator.onLine) { setStatus('offline'); return; }
+    if (!isOnline()) { setStatus('offline'); return; }
     const snap = { ...latest.current };
     const t = snap.title.trim() || deriveTitle(snap.body) || 'Untitled note';
     if (!id.current && !snap.title.trim() && !snap.body.trim()) { dirty.current = false; setStatus('empty'); clearDraft(draftKey); return; }
@@ -82,7 +83,7 @@ export function NoteEditor({ note, courseId = null, lessonId = null, maxNote, on
       catch (e) { err = (e as Error).message ?? 'Not saved'; }
       saving.current = false;
       if (!r) {
-        if (!navigator.onLine || isNetwork(err ?? '')) setStatus('offline');
+        if (!isOnline() || isNetwork(err ?? '')) setStatus('offline');
         else { setStatus('error'); setError(err); }
       } else {
         const created = !id.current;
@@ -145,7 +146,7 @@ export function NoteEditor({ note, courseId = null, lessonId = null, maxNote, on
     if (next.body !== undefined) setBody(next.body);
     dirty.current = true;
     lastEdit.current = Date.now();
-    setStatus(navigator.onLine ? 'dirty' : 'offline');
+    setStatus(isOnline() ? 'dirty' : 'offline');
     writeDraft(draftKey, { ...latest.current, at: lastEdit.current, ...(synced ? { id: id.current, base: base.current, courseId, lessonId, sync: true } : {}) });
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => void save(), AUTOSAVE_MS);

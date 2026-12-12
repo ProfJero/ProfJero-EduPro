@@ -3,6 +3,7 @@ import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/features/authentication/AuthProvider';
 import { rememberedOn } from '@/lib/features';
 import { offlineCopy } from '@/lib/offline/store';
+import { isOnline } from '@/lib/connection';
 
 export type NoteListRow = { id: string; title: string; course_id: string | null; lesson_id: string | null; course_title: string | null; updated_at: string };
 export type Note = NoteListRow & { body: string };
@@ -40,7 +41,7 @@ export function useNote(id: string | null | undefined) {
         if (offline) { if (data) void offlineCopy.put(user!.id, 'note', id!, data); else void offlineCopy.remove(user!.id, 'note', id!); }
         return data as Note | null;
       } catch (e) {
-        const copy = offline && !navigator.onLine ? await offlineCopy.get<Note>(user!.id, 'note', id!) : null;
+        const copy = offline && !isOnline() ? await offlineCopy.get<Note>(user!.id, 'note', id!) : null;
         if (copy) return copy;
         throw e;
       }

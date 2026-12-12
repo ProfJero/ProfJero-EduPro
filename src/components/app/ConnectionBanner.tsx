@@ -2,9 +2,10 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { WifiOff, Wifi } from 'lucide-react';
 import { useFeature } from '@/lib/features';
+import { isOnline } from '@/lib/connection';
 
 export function useOnline() {
-  const [online, setOnline] = useState(typeof navigator === 'undefined' ? true : navigator.onLine);
+  const [online, setOnline] = useState(isOnline);
   useEffect(() => {
     const on = () => setOnline(true);
     const off = () => setOnline(false);

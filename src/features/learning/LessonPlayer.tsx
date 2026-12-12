@@ -18,6 +18,7 @@ import type { OutlineModule } from '@/features/courses/queries';
 import { useLessonProgress } from './queries';
 import { useFeature } from '@/lib/features';
 import { KeyPointsBox, LessonNotes } from '@/features/notes/LessonNotes';
+import { isOnline } from '@/lib/connection';
 
 export function LessonPlayer() {
   const { courseId, lessonId } = useParams();
@@ -94,7 +95,7 @@ export function LessonPlayer() {
 
   const complete = useMutation({
     mutationFn: async () => {
-      if (!navigator.onLine) {
+      if (!isOnline()) {
         queueCompletion(user!.id, lessonId!);
         return { queued: true };
       }

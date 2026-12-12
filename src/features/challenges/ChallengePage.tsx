@@ -13,6 +13,7 @@ import { CorrectAnswer, isAnswered, QuestionInput, type AttemptQuestion } from '
 import { call, type ChallengePayload } from './api';
 import { Leaderboard } from './Leaderboard';
 import { warmOfflinePages } from '@/lib/offline/warmPages';
+import { isOnline } from '@/lib/connection';
 
 /** "9 pm", or "9:30 pm" (Ghana time = GMT; shown in the phone's time like the rest of the app). */
 const openTime = (iso?: string) => {
@@ -50,7 +51,7 @@ export function ChallengePage() {
         }
         return r;
       } catch (e) {
-        const copy = uid && !navigator.onLine ? await offlineCopy.get<ChallengePayload>(uid, 'challenge', challengeId!) : null;
+        const copy = uid && !isOnline() ? await offlineCopy.get<ChallengePayload>(uid, 'challenge', challengeId!) : null;
         if (copy) return { ...copy, offline_copy: true };
         throw e;
       }
@@ -81,7 +82,7 @@ export function ChallengePage() {
     window.scrollTo({ top: 0 });
   };
   const submit = async () => {
-    if (offlineOn && uid && !navigator.onLine) { handInOffline(); return; }
+    if (offlineOn && uid && !isOnline()) { handInOffline(); return; }
     setBusy(true);
     try {
       const r = await call<ChallengePayload>('submit_daily_challenge', { p_id: p.id, p_answers: answers });
@@ -91,7 +92,7 @@ export function ChallengePage() {
       setConfirm(false);
       window.scrollTo({ top: 0 });
     } catch (e) {
-      if (offlineOn && uid && !navigator.onLine) handInOffline();
+      if (offlineOn && uid && !isOnline()) handInOffline();
       else toast.error('Could not hand in', errorMessage(e));
     } finally { setBusy(false); }
   };

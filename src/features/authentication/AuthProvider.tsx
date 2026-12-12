@@ -7,6 +7,7 @@ import { clearOfflineDataForUser } from '@/lib/offline/store';
 import { disablePush, syncPush } from '@/lib/push';
 import { rememberedOn } from '@/lib/features';
 import { deriveWorkspaces, type MyContext, type Profile, type Workspace } from './types';
+import { isOnline } from '@/lib/connection';
 
 // 3.1 Offline mode: the app must open without internet. The last start-up details are kept on the phone (cleared on
 // sign-out with the other pje: keys), and a sign-in that can't be renewed offline is kept until the connection returns.
@@ -43,7 +44,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const load = () => supabase.auth.getSession().then(({ data }) => {
       // Offline with a sign-in that has run out: keep using the stored one (requests can't be made anyway) and
       // renew it as soon as the phone is back online.
-      setSession(data.session ?? (!navigator.onLine && offlineOn() ? storedSession() : null));
+      setSession(data.session ?? (!isOnline() && offlineOn() ? storedSession() : null));
       setInitialising(false);
     });
     void load();
@@ -69,7 +70,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (offlineOn()) { try { localStorage.setItem(ctxKey(uid!), JSON.stringify(ctx)); } catch { /* storage full */ } }
         else { try { localStorage.removeItem(ctxKey(uid!)); } catch { /* ignore */ } }
       } catch (e) {
-        const kept = !navigator.onLine ? (() => { try { return JSON.parse(localStorage.getItem(ctxKey(uid!)) ?? 'null') as (MyContext & BootBundle) | null; } catch { return null; } })() : null;
+        const kept = !isOnline() ? (() => { try { return JSON.parse(localStorage.getItem(ctxKey(uid!)) ?? 'null') as (MyContext & BootBundle) | null; } catch { return null; } })() : null;
         if (!kept) throw e;
         ctx = kept;
       }

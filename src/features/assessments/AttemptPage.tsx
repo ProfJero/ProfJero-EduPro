@@ -14,6 +14,7 @@ import { FullscreenPrompt, HiddenQuestions, IntegrityTimeline, LeaveWarning, new
 import { PenaltyNote, type Penalty } from './penalties';
 import { HandInDialog, QuestionPanel, type PanelItem } from './QuizPages';
 import { mockGrade, sectionInstructions, sectionLetter, type AttemptSection, type SectionScore } from './mock';
+import { isOnline } from '@/lib/connection';
 
 export type AttemptQuestion = {
   id: string; type: string; prompt: string; marks: number; options: { id: string; label: string }[];
@@ -73,7 +74,7 @@ export function useAttempt(attemptId?: string) {
         return p;
       } catch (e) {
         const copy = uid ? await offlineCopy.get<AttemptPayload>(uid, 'attempt', attemptId!) : null;
-        if (copy && !navigator.onLine) return { ...copy, offline_ready: true } as AttemptPayload;
+        if (copy && !isOnline()) return { ...copy, offline_ready: true } as AttemptPayload;
         throw e;
       }
     },
@@ -179,8 +180,8 @@ function TakeAttempt({ payload }: { payload: AttemptPayload }) {
   const token = useRef<string | null>(null);
   const sending = useRef<Promise<void> | null>(null);
   const events = useRef<PendingEvent[]>((() => { try { return JSON.parse(localStorage.getItem(eventsKey) ?? '[]') as PendingEvent[]; } catch { return []; } })());
-  const offlineSince = useRef<number | null>(typeof navigator !== 'undefined' && !navigator.onLine ? Date.now() : null);
-  const [online, setOnline] = useState(() => typeof navigator === 'undefined' || navigator.onLine);
+  const offlineSince = useRef<number | null>(typeof navigator !== 'undefined' && !isOnline() ? Date.now() : null);
+  const [online, setOnline] = useState(() => typeof navigator === 'undefined' || isOnline());
   const [leaves, setLeaves] = useState(integ?.leaves ?? 0);
   const [warn, setWarn] = useState(false);
   const persist = () => { try { localStorage.setItem(storeKey, JSON.stringify(pending.current)); } catch { /* storage full or blocked */ } };
@@ -227,7 +228,7 @@ function TakeAttempt({ payload }: { payload: AttemptPayload }) {
       const sent = new Set(evs.map((e) => e.id));
       events.current = events.current.filter((e) => !sent.has(e.id));
       persistEvents();
-      if (navigator.onLine) endOffline();
+      if (isOnline()) endOffline();
       const r = data as unknown as SaveResult;
       if (since != null && creditSince.current === since) {
         creditSince.current = null; setOfflineAt(null);
@@ -290,7 +291,7 @@ function TakeAttempt({ payload }: { payload: AttemptPayload }) {
       persistEvents();
       queued.current = null; persistQueued();
       delete pending.current[qa.qid]; persist();
-      if (navigator.onLine) endOffline();
+      if (isOnline()) endOffline();
       const r = data as unknown as AnswerResult;
       setSendState('idle');
       if (r.closed) {
@@ -323,7 +324,7 @@ function TakeAttempt({ payload }: { payload: AttemptPayload }) {
     if (q.type === 'ordering' && !isAnswered(q, response) && q.data.items?.length) response = { order: q.data.items.map((x) => x.id) };
     if (!blankOk && !isAnswered(q, response)) { setBlankAsk(true); return; }
     setBlankAsk(false);
-    queued.current = { qid: q.id, response, since: typeof navigator !== 'undefined' && !navigator.onLine ? Date.now() : null };
+    queued.current = { qid: q.id, response, since: typeof navigator !== 'undefined' && !isOnline() ? Date.now() : null };
     persistQueued();
     void sendAnswer();
   };
@@ -405,7 +406,7 @@ function TakeAttempt({ payload }: { payload: AttemptPayload }) {
       setSubmitting(false); setConfirm(false); setHandedOffline(true);
       window.scrollTo({ top: 0 });
     };
-    if (payload.offline_ready && !navigator.onLine) return queueOffline();
+    if (payload.offline_ready && !isOnline()) return queueOffline();
     setSubmitting(true);
     // 1.8b: an answer waiting on the phone goes first; whatever is typed on the current question is saved as a draft
     // below, so when time runs out it is submitted with the attempt.
@@ -452,7 +453,7 @@ function TakeAttempt({ payload }: { payload: AttemptPayload }) {
 
   useEffect(() => {
     const warnUnload = (e: BeforeUnloadEvent) => {
-      if ((Object.keys(pending.current).length || queued.current) && !navigator.onLine) e.preventDefault();
+      if ((Object.keys(pending.current).length || queued.current) && !isOnline()) e.preventDefault();
     };
     window.addEventListener('beforeunload', warnUnload);
     return () => window.removeEventListener('beforeunload', warnUnload);

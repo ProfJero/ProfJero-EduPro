@@ -1,10 +1,12 @@
 import { createClient } from '@supabase/supabase-js';
 import type { Database } from '@/types/database';
 import { env } from './env';
+import { trackedFetch } from './connection';
 
 export const supabase = createClient<Database>(env.supabaseUrl || 'http://localhost:54321', env.supabaseAnonKey || 'missing-key', {
   auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: 'pkce' },
   realtime: { params: { eventsPerSecond: 5 } },
+  global: { fetch: trackedFetch },
 });
 
 export type Tables<T extends keyof Database['public']['Tables']> = Database['public']['Tables'][T]['Row'];
