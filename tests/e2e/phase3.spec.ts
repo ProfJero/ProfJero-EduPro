@@ -80,6 +80,15 @@ test('3.1 Offline mode: download a course and a practice quiz, read and answer o
     await s.getByRole('button', { name: 'Submit now' }).click();
     await expect(s.getByTestId('handed-in-offline')).toContainText('Handed in on this phone');
     await expect(s.getByText(/You left the quiz/)).toHaveCount(0);
+    // Closing and reopening the app without internet: it opens from the phone, still signed in, with the hand-in kept.
+    await s.reload();
+    await expect(s.getByTestId('handed-in-offline')).toContainText('Handed in on this phone');
+    await expect(s.getByTestId('offline-bar')).toBeVisible();
+    // ...and so does a downloaded lesson.
+    await go(s, `/learn/courses/${PY}/lessons/${L2}`);
+    await expect(s.getByText('A variable is a name that refers to a value.')).toBeVisible();
+    await go(s, attemptUrl);
+    await expect(s.getByTestId('handed-in-offline')).toBeVisible();
     expect((await db.query(`select status from public.assessment_attempts where assessment_id = $1 and user_id = $2`, [QUIZ, STUDENT])).rows[0].status).toBe('in_progress');
 
     // 7. Back online: it is sent by itself and marked on the server.

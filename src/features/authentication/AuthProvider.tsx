@@ -5,7 +5,20 @@ import { supabase, unwrap } from '@/lib/supabase';
 import { setUserTimezone } from '@/lib/dates';
 import { clearOfflineDataForUser } from '@/lib/offline/store';
 import { disablePush, syncPush } from '@/lib/push';
+import { rememberedOn } from '@/lib/features';
 import { deriveWorkspaces, type MyContext, type Profile, type Workspace } from './types';
+
+// 3.1 Offline mode: the app must open without internet. The last start-up details are kept on the phone (cleared on
+// sign-out with the other pje: keys), and a sign-in that can't be renewed offline is kept until the connection returns.
+const ctxKey = (uid: string) => `pje:ctx:${uid}`;
+const offlineOn = () => rememberedOn('offline_mode');
+function storedSession(): Session | null {
+  try {
+    const key = (supabase.auth as unknown as { storageKey: string }).storageKey;
+    const s = JSON.parse(localStorage.getItem(key) ?? 'null') as Session | null;
+    return s?.user?.id && s.refresh_token ? s : null;
+  } catch { return null; }
+}
 
 type AuthState = {
   session: Session | null;
@@ -27,15 +40,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [initialising, setInitialising] = useState(true);
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => {
-      setSession(data.session);
+    const load = () => supabase.auth.getSession().then(({ data }) => {
+      // Offline with a sign-in that has run out: keep using the stored one (requests can't be made anyway) and
+      // renew it as soon as the phone is back online.
+      setSession(data.session ?? (!navigator.onLine && offlineOn() ? storedSession() : null));
       setInitialising(false);
     });
+    void load();
+    const onOnline = () => { void load(); };
+    window.addEventListener('online', onOnline);
     const { data: sub } = supabase.auth.onAuthStateChange((event, s) => {
       setSession(s);
       if (event === 'SIGNED_OUT') qc.clear();
     });
-    return () => sub.subscription.unsubscribe();
+    return () => { sub.subscription.unsubscribe(); window.removeEventListener('online', onOnline); };
   }, [qc]);
 
   const uid = session?.user.id;
@@ -43,8 +61,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     queryKey: ['my-context', uid],
     enabled: Boolean(uid),
     staleTime: 10 * 60_000,
+    networkMode: 'offlineFirst',
     queryFn: async () => {
-      const ctx = unwrap(await supabase.rpc('my_context')) as unknown as MyContext & BootBundle;
+      let ctx: MyContext & BootBundle;
+      try {
+        ctx = unwrap(await supabase.rpc('my_context')) as unknown as MyContext & BootBundle;
+        if (offlineOn()) { try { localStorage.setItem(ctxKey(uid!), JSON.stringify(ctx)); } catch { /* storage full */ } }
+        else { try { localStorage.removeItem(ctxKey(uid!)); } catch { /* ignore */ } }
+      } catch (e) {
+        const kept = !navigator.onLine ? (() => { try { return JSON.parse(localStorage.getItem(ctxKey(uid!)) ?? 'null') as (MyContext & BootBundle) | null; } catch { return null; } })() : null;
+        if (!kept) throw e;
+        ctx = kept;
+      }
       // Phase 0.4 boot bundle: one request fills the caches these pages would otherwise fetch separately.
       if (ctx.profile !== undefined) qc.setQueryData(['profile', uid], ctx.profile);
       if (ctx.settings) qc.setQueryData(['public-settings'], ctx.settings);
