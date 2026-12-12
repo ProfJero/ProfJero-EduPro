@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { mockGrade, WASSCE_TEMPLATE } from '@/features/assessments/mock';
+import { autoInstructions, mockGrade, sectionInstructions, WASSCE_TEMPLATE } from '@/features/assessments/mock';
+import { offlineLabel } from '@/features/assessments/integrity';
 
 describe('Mock grade (WASSCE bands)', () => {
   it('maps the band edges', () => {
@@ -16,5 +17,27 @@ describe('Mock grade (WASSCE bands)', () => {
     expect(WASSCE_TEMPLATE.sections.map((s) => [s.pool_size, s.best])).toEqual([[40, null], [null, 4]]);
     expect(WASSCE_TEMPLATE).not.toHaveProperty('questions');
     expect(WASSCE_TEMPLATE.max_attempts).toBe(1);
+  });
+});
+
+describe('section instructions written from the settings', () => {
+  it('says how many to answer, and stays right when the numbers change', () => {
+    expect(autoInstructions(40, null)).toBe('Answer all 40 questions.');
+    expect(autoInstructions(1, null)).toBe('Answer all 1 question.');
+    expect(autoInstructions(6, 4)).toBe('Answer any 4 of the 6 questions. Your best 4 count.');
+    expect(autoInstructions(4, 4)).toBe('Answer all 4 questions.');
+  });
+  it('uses the teacher’s own words when given', () => {
+    expect(sectionInstructions({ instructions: '  Use a pen.  ', best: 2 }, 5)).toBe('Use a pen.');
+    expect(sectionInstructions({ instructions: '', best: 2 }, 5)).toBe('Answer any 2 of the 5 questions. Your best 2 count.');
+  });
+});
+
+describe('network issue labels', () => {
+  it('shows seconds under a minute, minutes from a minute on', () => {
+    expect(offlineLabel(12)).toBe('Network issue, 12 s offline');
+    expect(offlineLabel(59)).toBe('Network issue, 59 s offline');
+    expect(offlineLabel(60)).toBe('Network issue, 1 min offline');
+    expect(offlineLabel(361)).toBe('Network issue, 7 min offline');
   });
 });

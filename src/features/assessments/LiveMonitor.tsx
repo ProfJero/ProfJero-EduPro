@@ -9,6 +9,7 @@ import { supabase } from '@/lib/supabase';
 import { cn, errorMessage } from '@/lib/utils';
 import { useFeature } from '@/lib/features';
 import { GrantDialog, type Learner } from './ExtraAttempts';
+import { offlineLabel } from './integrity';
 
 type Row = {
   user_id: string; name: string; attempt_id: string | null; attempt_no: number | null; status: string; auto_reason: string | null;
@@ -152,7 +153,7 @@ export function LiveMonitor({ assessment }: { assessment: { id: string; title: s
                       : quiet(r) ? <Badge tone="amber" icon={<WifiOff className="h-3 w-3" />}>No contact for {mins(serverNow - new Date(r.last_contact!).getTime())} min (offline or phone closed)</Badge>
                       : <Badge tone="brand" icon={<Activity className="h-3 w-3" />}>Answering</Badge>}
                     {r.flags > 0 && <Badge tone={over(r) ? 'red' : 'amber'} icon={over(r) ? <AlertTriangle className="h-3 w-3" /> : undefined}>{r.flags} flag{r.flags === 1 ? '' : 's'}{over(r) ? ' · over the limit' : ''}</Badge>}
-                    {r.offline_seconds > 0 && <Badge tone="brand">Network issue, {mins(r.offline_seconds * 1000)} min offline</Badge>}
+                    {r.offline_seconds > 0 && <Badge tone="brand">{offlineLabel(r.offline_seconds)}</Badge>}
                     {tl && <Badge icon={<Clock className="h-3 w-3" />}>{tl} left</Badge>}
                   </div>
                   {extra.visible && r.status !== 'not_started' && (

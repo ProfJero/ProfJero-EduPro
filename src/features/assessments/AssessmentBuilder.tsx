@@ -10,7 +10,7 @@ import { BankQuestionPicker, qtypeLabel } from './QuestionBanks';
 import { LiveMonitor } from './LiveMonitor';
 import { CloseAttemptDialog, GrantChip, GrantDialog, GrantLog, IntegrityNote, useGrants, type Learner } from './ExtraAttempts';
 import { useFeature } from '@/lib/features';
-import { effectiveIntegrity, IntegrityFields, useIntegrityDefaults, type IntegritySettings } from './integrity';
+import { effectiveIntegrity, IntegrityFields, offlineLabel, useIntegrityDefaults, type IntegritySettings } from './integrity';
 import { FlagDetailsDialog } from './penalties';
 import { DuplicateAssessmentDialog } from './DuplicateAssessment';
 import { QuestionAnalytics } from './QuestionAnalytics';
@@ -171,7 +171,7 @@ export function AssessmentBuilder() {
 }
 
 type Row = { attempt_id: string | null; user_id: string; learner_name: string; attempt_no: number; status: string; started_at: string | null; submitted_at: string | null; score: number | null; max_score: number | null; percentage: number | null; passed: boolean | null; pending_manual: boolean | null; not_counted: boolean; allowed_attempts: number;
-  flags?: number; leaves?: number; offline_minutes?: number; auto_reason?: string | null; raw_score?: number | null; penalties?: { id: string; kind: string; text: string }[] | null;
+  flags?: number; leaves?: number; offline_seconds?: number; auto_reason?: string | null; raw_score?: number | null; penalties?: { id: string; kind: string; text: string }[] | null;
   total_count?: number; submitted_count?: number; marking_count?: number; average_pct?: number | null };
 
 /** Results & marking: the students list, and (2.5) a Questions view that loads only when opened. */
@@ -285,13 +285,13 @@ function Results({ assessment, onReleased }: { assessment: A; onReleased: () => 
         { key: 'sc', header: 'Score', cell: (r) => (r.score == null ? '—' : <span className={r.not_counted ? 'text-ink-400 line-through' : undefined}>{`${Number(r.score)}/${Number(r.max_score)} (${Math.round(Number(r.percentage))}%)`}{assessment.mock && !r.pending_manual && !r.not_counted && <span className="ml-1.5" data-testid="mock-grade"><Badge>{mockGrade(r.percentage)?.grade}</Badge></span>}{r.raw_score != null && <span className="block text-xs text-ink-500">marked {Number(r.raw_score)} before penalty</span>}</span>) },
         ...(integ.visible ? [{ key: 'flags', header: 'Integrity', cell: (r: Row) => (!r.attempt_id ? '—' : (
           <div className="flex flex-wrap items-center gap-1.5" data-testid="integrity-cell">
-            {r.flags || r.offline_minutes || r.penalties?.length
+            {r.flags || r.offline_seconds || r.penalties?.length
               ? <button type="button" onClick={() => setFlagsFor(r.attempt_id)} aria-label={`Flag details for ${r.learner_name}, attempt ${r.attempt_no}`} data-testid="open-flags"><Badge tone="amber" className="underline decoration-dotted underline-offset-2">{r.flags ?? 0} flag{r.flags === 1 ? '' : 's'} · details</Badge></button>
               : <Badge tone="green">No flags</Badge>}
             {r.penalties?.map((p) => <Badge key={p.id} tone="red">{p.text}</Badge>)}
             {r.auto_reason === 'leave_limit' && <Badge tone="red">Submitted at the leave limit</Badge>}
-            {(r.offline_minutes ?? 0) > 0 && <Badge tone="brand">Network issue, {r.offline_minutes} min offline</Badge>}
-            {(r.offline_minutes ?? 0) > 0 && extra.visible && <button type="button" className="text-xs font-semibold text-brand-700" onClick={() => setGrantFor([learner(r.user_id)])}>Give extra time / another attempt</button>}
+            {(r.offline_seconds ?? 0) > 0 && <Badge tone="brand">{offlineLabel(r.offline_seconds!)}</Badge>}
+            {(r.offline_seconds ?? 0) > 0 && extra.visible && <button type="button" className="text-xs font-semibold text-brand-700" onClick={() => setGrantFor([learner(r.user_id)])}>Give extra time / another attempt</button>}
           </div>
         )) }] : []),
         { key: 'r', header: 'Result', cell: (r) => (r.not_counted || !r.attempt_id ? '—' : r.pending_manual ? <Badge tone="amber">Needs marking</Badge> : r.passed == null ? '—' : r.passed ? <Badge tone="green">Passed</Badge> : <Badge tone="red">Not passed</Badge>) },

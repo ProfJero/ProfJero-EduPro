@@ -132,7 +132,7 @@ test('events: short leaves and network problems are shown but never count; resen
   const theirs = ok(await teacher.rpc('get_attempt', { p_attempt: id }));
   assert.equal(theirs.events.length, 7, 'the teacher gets the timeline');
   const row = ok(await teacher.rpc('assessment_results_overview', { p_assessment: QUIZ })).find((x) => x.attempt_id === id);
-  assert.deepEqual([row.flags, row.leaves, row.offline_minutes], [2, 1, 6]);
+  assert.deepEqual([row.flags, row.leaves, row.offline_seconds], [2, 1, 360]);
   denied(await outsider.rpc('assessment_results_overview', { p_assessment: QUIZ }), 'another teacher cannot see results');
 });
 

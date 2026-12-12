@@ -2469,7 +2469,7 @@ isOneToOne: false
                            },
 "assessment_results_overview":
 { Args: { "p_assessment": string,"p_limit"?: number,"p_offset"?: number,"p_search"?: string,"p_show"?: string,"p_sort"?: string }; Returns: {
-              "allowed_attempts": number,"attempt_id": string,"attempt_no": number,"auto_reason": string,"average_pct": number,"flags": number,"learner_name": string,"leaves": number,"marking_count": number,"max_score": number,"not_counted": boolean,"offline_minutes": number,"passed": boolean,"penalties": Json,"pending_manual": boolean,"percentage": number,"raw_score": number,"score": number,"started_at": string,"status": string,"submitted_at": string,"submitted_count": number,"total_count": number,"user_id": string
+              "allowed_attempts": number,"attempt_id": string,"attempt_no": number,"auto_reason": string,"average_pct": number,"flags": number,"learner_name": string,"leaves": number,"marking_count": number,"max_score": number,"not_counted": boolean,"offline_seconds": number,"passed": boolean,"penalties": Json,"pending_manual": boolean,"percentage": number,"raw_score": number,"score": number,"started_at": string,"status": string,"submitted_at": string,"submitted_count": number,"total_count": number,"user_id": string
             }[]
                            },
 "assign_group_member":

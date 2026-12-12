@@ -1,7 +1,7 @@
 import { Plus, Trash2 } from 'lucide-react';
 import { Button, Checkbox, Field, Input, Textarea } from '@/components/ui';
 import { isoToLocalInput, localInputToIso } from '@/lib/dates';
-import { sectionLetter, type Section } from './mock';
+import { sectionLetter, type Section, autoInstructions } from './mock';
 
 type Value = { mock: boolean; sections: Section[]; results_release_at: string | null };
 
@@ -30,7 +30,8 @@ export function MockSettings({ value, onChange, preview, counts }: {
               <Input aria-label={`Section ${sectionLetter(i + 1)} title`} value={s.title} maxLength={80} onChange={(e) => setSection(i, { title: e.target.value })} />
               <Button size="icon" variant="ghost" aria-label={`Remove section ${sectionLetter(i + 1)}`} onClick={() => onChange({ sections: sections.filter((_, k) => k !== i) })}><Trash2 className="h-4 w-4" /></Button>
             </div>
-            <Textarea aria-label={`Section ${sectionLetter(i + 1)} instructions`} rows={2} maxLength={1500} placeholder="Instructions for this section" value={s.instructions} onChange={(e) => setSection(i, { instructions: e.target.value })} />
+            <Textarea aria-label={`Section ${sectionLetter(i + 1)} instructions`} rows={2} maxLength={1500} placeholder={autoInstructions(s.pool_size ? Math.min(s.pool_size, counts[i] ?? 0) : counts[i] ?? 0, s.best)} value={s.instructions} onChange={(e) => setSection(i, { instructions: e.target.value })} />
+            {!(s.instructions ?? "").trim() && <p className="-mt-1 text-xs text-ink-500" data-testid="section-auto">Students see: “{autoInstructions(s.pool_size ? Math.min(s.pool_size, counts[i] ?? 0) : counts[i] ?? 0, s.best)}” — written from the numbers below. Type your own to replace it.</p>}
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label="Questions each student gets" hint={`${counts[i] ?? 0} in this section. Empty = all of them; fewer = a random set per student.`}>
                 <Input type="number" min={1} max={500} value={s.pool_size ?? ''} onChange={(e) => setSection(i, { pool_size: num(e.target.value) })} data-testid="section-pool" />

@@ -21,9 +21,22 @@ export const WASSCE_TEMPLATE = {
   kind: 'exam', mock: true, duration_minutes: 180, max_attempts: 1, results_visibility: 'manual' as const, show_correct_answers: true,
   instructions: 'This mock has two sections. Section A: answer all the objective questions. Section B: answer the number of theory questions stated; your best answers count. The timer starts when you begin and your paper is handed in automatically when time runs out.',
   sections: [
-    { title: 'Section A: Objective', instructions: 'Answer all 40 questions. Each is worth 1 mark.', pool_size: 40, best: null },
-    { title: 'Section B: Theory', instructions: 'Answer any 4 questions. Your best 4 count.', pool_size: null, best: 4 },
+    // Instructions left blank are written from the numbers (see sectionInstructions), so they stay right when
+    // the teacher changes them. A teacher can still type their own.
+    { title: 'Section A: Objective', instructions: '', pool_size: 40, best: null },
+    { title: 'Section B: Theory', instructions: '', pool_size: null, best: 4 },
   ] as Section[],
 };
+
+/** Instructions written from the settings: "Answer all 40 questions." / "Answer any 4 of the 6 questions. Your best 4 count."
+ *  `count` is how many questions each student gets in the section. */
+export function autoInstructions(count: number, best: number | null | undefined): string {
+  const q = (n: number) => `${n} question${n === 1 ? '' : 's'}`;
+  if (best && best < count) return `Answer any ${best} of the ${q(count)}. Your best ${best} count.`;
+  return `Answer all ${q(count)}.`;
+}
+/** The teacher's own instructions, or the written ones when left blank. */
+export const sectionInstructions = (s: { instructions?: string | null; best?: number | null }, count: number) =>
+  (s.instructions ?? '').trim() || autoInstructions(count, s.best);
 
 export const sectionLetter = (n: number) => String.fromCharCode(64 + n); // 1 → A

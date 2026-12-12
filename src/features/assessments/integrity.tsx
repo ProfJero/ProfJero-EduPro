@@ -44,6 +44,9 @@ export function effectiveIntegrity(defaults: IntegritySettings, own: Partial<Int
 
 export const isIOS = () => typeof navigator !== 'undefined' && (/iP(hone|od|ad)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
 const canFullscreen = () => typeof document !== 'undefined' && Boolean(document.fullscreenEnabled) && !isIOS();
+/** "12 s offline" under a minute, "6 min offline" (rounded up) from a minute on. */
+export const offlineLabel = (seconds: number) => `Network issue, ${seconds < 60 ? `${Math.max(1, Math.round(seconds))} s` : `${Math.ceil(seconds / 60)} min`} offline`;
+
 export const newId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 
 // ---------------------------------------------------------------------------
@@ -157,7 +160,7 @@ const timeOf = (iso: string) => new Date(iso).toLocaleTimeString(undefined, { ho
 export function IntegrityTimeline({ events }: { events: AttemptEvent[] }) {
   const network = events.filter((e) => e.type === 'offline' || e.detail === 'While offline');
   const actions = events.filter((e) => !network.includes(e));
-  const offlineMin = Math.ceil(network.filter((e) => e.type === 'offline').reduce((s, e) => s + e.seconds, 0) / 60);
+  const offlineSec = network.filter((e) => e.type === 'offline').reduce((s, e) => s + e.seconds, 0);
   const counted = events.filter((e) => e.counts).length;
   const why = (e: AttemptEvent) => {
     if (e.counts) return <Badge tone="amber">Flag</Badge>;
@@ -181,7 +184,7 @@ export function IntegrityTimeline({ events }: { events: AttemptEvent[] }) {
           <h2 className="flex items-center gap-2 text-lg font-extrabold"><ShieldCheck className="h-5 w-5 text-brand-600" />What happened during this attempt</h2>
           <span className="flex-1" />
           <Badge tone={counted ? 'amber' : 'green'}>{counted} flag{counted === 1 ? '' : 's'}</Badge>
-          {offlineMin > 0 && <Badge tone="brand">Network issue, {offlineMin} min offline</Badge>}
+          {offlineSec > 0 && <Badge tone="brand">{offlineLabel(offlineSec)}</Badge>}
         </div>
         <p className="text-sm text-ink-600">Flags are evidence to judge, not proof. Some phones block or limit what the page can detect, and interruptions such as calls can pull a student out of the quiz.</p>
         {!events.length && <p className="text-sm text-ink-500">Nothing was recorded.</p>}

@@ -11,7 +11,7 @@ import { useFeature } from '@/lib/features';
 import { FullscreenPrompt, HiddenQuestions, IntegrityTimeline, LeaveWarning, newId, useIntegrityRecorder, Watermark, type AttemptEvent, type AttemptIntegrity, type PendingEvent } from './integrity';
 import { PenaltyNote, type Penalty } from './penalties';
 import { HandInDialog, QuestionPanel, type PanelItem } from './QuizPages';
-import { mockGrade, sectionLetter, type AttemptSection, type SectionScore } from './mock';
+import { mockGrade, sectionInstructions, sectionLetter, type AttemptSection, type SectionScore } from './mock';
 
 export type AttemptQuestion = {
   id: string; type: string; prompt: string; marks: number; options: { id: string; label: string }[];
@@ -94,7 +94,20 @@ function TakeAttempt({ payload }: { payload: AttemptPayload }) {
   const perPageSetting = one ? undefined : payload.assessment.questions_per_page;
   const paged = perPageSetting != null;
   const perPage = paged ? (perPageSetting || Math.max(questions.length, 1)) : 1;
-  const pageCount = Math.max(1, Math.ceil(questions.length / perPage));
+  // 2.6: in a mock with sections, each section starts on a new page.
+  const pages = useMemo(() => {
+    const out: number[][] = []; let cur: number[] = [];
+    const sectioned = Boolean(payload.assessment.sections?.length);
+    questions.forEach((qq, n) => {
+      const newSection = sectioned && n > 0 && (qq.section ?? 1) !== (questions[n - 1].section ?? 1);
+      if (cur.length && (cur.length >= perPage || newSection)) { out.push(cur); cur = []; }
+      cur.push(n);
+    });
+    if (cur.length) out.push(cur);
+    return out.length ? out : [[]];
+  }, [questions, perPage, payload.assessment.sections]);
+  const pageCount = pages.length;
+  const pageOf = (n: number) => Math.max(0, pages.findIndex((pp) => pp.includes(n)));
   const [page, setPage] = useState(0);
   const markedKey = `pje:marked:${attempt.id}`;
   const [marked, setMarked] = useState<Set<string>>(() => { try { return new Set(JSON.parse(localStorage.getItem(markedKey) ?? '[]') as string[]); } catch { return new Set(); } });
@@ -423,14 +436,14 @@ function TakeAttempt({ payload }: { payload: AttemptPayload }) {
   const answered = (qq: AttemptQuestion) => isAnswered(qq, answers[qq.id]);
   const unanswered = questions.filter((qq) => !answered(qq)).length;
   // 1.8e: move to a page (answers on screen are sent first, as when changing question) and jump to a question.
-  const goPage = (pg: number) => { void flushAll(); const to = Math.min(Math.max(pg, 0), pageCount - 1); iRef.current = to * perPage; setPage(to); if (!scrollTo.current) window.scrollTo({ top: 0 }); };
+  const goPage = (pg: number) => { void flushAll(); const to = Math.min(Math.max(pg, 0), pageCount - 1); iRef.current = pages[to]?.[0] ?? 0; setPage(to); if (!scrollTo.current) window.scrollTo({ top: 0 }); };
   const goQuestion = (n: number) => {
     scrollTo.current = questions[n]?.id ?? null;
     setPanelOpen(false); setConfirm(false);
-    goPage(Math.floor(n / perPage));
+    goPage(pageOf(n));
   };
-  const pageQs = paged ? questions.slice(page * perPage, page * perPage + perPage) : [];
-  const panelItems: PanelItem[] = questions.map((qq, n) => ({ id: qq.id, n, answered: answered(qq), marked: marked.has(qq.id), current: Math.floor(n / perPage) === page }));
+  const pageQs = paged ? (pages[page] ?? []).map((n) => questions[n]) : [];
+  const panelItems: PanelItem[] = questions.map((qq, n) => ({ id: qq.id, n, answered: answered(qq), marked: marked.has(qq.id), current: pageOf(n) === page }));
   return (
     <div className="mx-auto max-w-5xl">
       <div className="sticky top-16 z-10 -mx-4 mb-6 border-b border-ink-200 bg-surface/95 px-4 py-3 backdrop-blur sm:mx-0 sm:rounded-2xl sm:border">
@@ -509,7 +522,7 @@ function TakeAttempt({ payload }: { payload: AttemptPayload }) {
       <div className="grid gap-6 lg:grid-cols-[1fr_15rem]" data-testid="quiz-pages">
         <div className="min-w-0 space-y-4">
           {paused ? <Card><CardBody><p className="py-8 text-center text-sm text-ink-500">Questions are hidden until you’re back online.</p></CardBody></Card> : rec.away ? <Card><HiddenQuestions /></Card> : pageQs.map((qq, k) => {
-            const n = page * perPage + k;
+            const n = pages[page][k];
             const isMarked = marked.has(qq.id);
             return (
               <Card key={qq.id} id={`qcard-${qq.id}`} tabIndex={-1} className={cn('relative scroll-mt-36 overflow-hidden outline-none', integ?.block_copy && 'pje-protect', isMarked && 'border-sun-500')}>
@@ -600,7 +613,7 @@ function SectionHead({ sections, questions, n }: { sections?: AttemptSection[]; 
     <div className="rounded-xl border border-brand-200 bg-brand-50 p-3" data-testid="section-head">
       <p className="font-bold text-brand-800">{s.title}</p>
       <p className="text-xs text-brand-700">{s.count} question{s.count === 1 ? '' : 's'}{s.best ? ` · your best ${s.best} count` : ''}</p>
-      {s.instructions && <p className="mt-1 whitespace-pre-wrap text-sm text-ink-700">{s.instructions}</p>}
+      <p className="mt-1 whitespace-pre-wrap text-sm text-ink-700">{sectionInstructions(s, s.count)}</p>
     </div>
   );
 }

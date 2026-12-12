@@ -321,7 +321,7 @@ test('2.5 Question analytics: per-question results, who chose what, first/best a
   }
 });
 
-test('2.6 Mock exams: the WASSCE template, sections with their own pool, the exam pauses offline and gives the time back, Mock grade on the release date', async ({ browser }) => {
+test('2.6 Mock exams: the WASSCE template, sections with their own pool and pages, written instructions, the exam pauses offline and gives the time back, Mock grade on the release date', async ({ browser }) => {
   test.setTimeout(150_000);
   const pg = (await import('pg')).default;
   const db = new pg.Client({ connectionString: process.env.DB_URL ?? 'postgresql://postgres:postgres@127.0.0.1:54322/postgres' });
@@ -335,7 +335,7 @@ test('2.6 Mock exams: the WASSCE template, sections with their own pool, the exa
     await db.query(`insert into public.question_options (id, question_id, label, position) values ($1, $3, 'Yes', 0), ($2, $3, 'No', 1) on conflict do nothing`, [id('e200', i), id('e201', i), id('e100', i)]);
     await db.query(`insert into public.question_answer_keys (question_id, answer) values ($1, $2) on conflict do nothing`, [id('e100', i), { correct: [id('e200', i)] }]);
   }
-  await db.query(`update public.platform_settings set value = 'true' where key = 'features.mock_exams'`);
+  await db.query(`update public.platform_settings set value = 'true' where key in ('features.mock_exams', 'features.quiz_pages')`);
   let MOCK = '';
   try {
     // Teacher: the template sets up the exam; it has no questions.
@@ -350,33 +350,46 @@ test('2.6 Mock exams: the WASSCE template, sections with their own pool, the exa
     MOCK = t.url().match(/assessments\/([0-9a-f-]{36})/)![1];
     const a = (await db.query(`select kind, mock, max_attempts, duration_minutes, results_visibility, sections, (select count(*) from public.assessment_questions where assessment_id = $1) n from public.assessments where id = $1`, [MOCK])).rows[0];
     expect([a.kind, a.mock, a.max_attempts, a.duration_minutes, a.results_visibility, Number(a.n)]).toEqual(['exam', true, 1, 180, 'manual', 0]);
-    expect(a.sections.map((s: { title: string; pool_size: number | null; best: number | null }) => [s.title, s.pool_size, s.best])).toEqual([['Section A: Objective', 40, null], ['Section B: Theory', null, 4]]);
+    expect(a.sections.map((s: { title: string; instructions: string; pool_size: number | null; best: number | null }) => [s.title, s.instructions, s.pool_size, s.best])).toEqual([['Section A: Objective', '', 40, null], ['Section B: Theory', '', null, 4]]);
     await tc.close();
-    // Questions: Section A draws 2 of 3; Section B has 2, the best 1 counts. Results open tomorrow.
-    await db.query(`update public.assessments set sections = $2, status = 'published', results_release_at = now() + interval '1 day' where id = $1`,
-      [MOCK, JSON.stringify([{ title: 'Section A: Objective', instructions: 'Answer all.', pool_size: 2 }, { title: 'Section B: Short answers', instructions: 'Answer any 1.', best: 1 }])]);
+    // Questions: Section A draws 2 of 3; Section B has 2, the best 1 counts. 5 per page. Results open tomorrow.
+    await db.query(`update public.assessments set sections = $2, status = 'published', questions_per_page = 5, results_release_at = now() + interval '1 day' where id = $1`,
+      [MOCK, JSON.stringify([{ title: 'Section A: Objective', instructions: '', pool_size: 2 }, { title: 'Section B: Short answers', instructions: '', best: 1 }])]);
     for (let i = 1; i <= 5; i++) await db.query(`insert into public.assessment_questions (assessment_id, question_id, position, section) values ($1, $2, $3, $4)`, [MOCK, id('e100', i), i, i <= 3 ? 1 : 2]);
 
     const { page: l, ctx: lc } = await asUser(browser, 'student@profjero.test');
     await l.goto(`/learn/assessments/${MOCK}`);
     await expect(l.getByTestId('mock-start')).toContainText('your best 1 answers count');
     await l.getByRole('button', { name: 'Start assessment' }).click();
+    // Page 1 is Section A only (2 questions), although 5 fit on a page; its instructions are written from the numbers.
+    await expect(l.getByTestId('section-head')).toHaveCount(1);
     await expect(l.getByTestId('section-head')).toContainText('Section A: Objective');
-    await expect(l.getByTestId('section-head')).toContainText('2 questions');
-    await l.getByRole('radio', { name: 'Yes', exact: true }).check();
+    await expect(l.getByTestId('section-head')).toContainText('Answer all 2 questions.');
+    await expect(l.getByTestId('page-of')).toHaveText('Page 1 of 2');
+    const g = l.getByRole('radiogroup');
+    await expect(g).toHaveCount(2);
+    await g.nth(0).getByRole('radio', { name: 'Yes', exact: true }).check();
     // The connection drops: the questions are covered and the timer pauses.
     await lc.setOffline(true);
     await expect(l.getByTestId('mock-paused')).toBeVisible();
     await expect(l.getByRole('timer')).toHaveText('Paused');
+    await expect(g).toHaveCount(0);
     await l.waitForTimeout(7000);
     await lc.setOffline(false);
     await expect(l.getByTestId('mock-paused')).toHaveCount(0);
     await toast(l, 'Time added back');
     const tr = (await db.query(`select offline_credit_seconds c from public.assessment_attempts where assessment_id = $1`, [MOCK])).rows[0];
     expect(tr.c).toBeGreaterThanOrEqual(5);
-    for (let k = 1; k < 4; k++) { await l.getByRole('button', { name: 'Next' }).click(); await l.getByRole('radio', { name: k === 3 ? 'No' : 'Yes', exact: true }).check(); if (k === 2) await expect(l.getByTestId('section-head')).toContainText('Section B: Short answers'); }
-    await l.getByRole('button', { name: 'Review & submit' }).click();
-    await l.getByRole('button', { name: 'Submit now' }).click();
+    await g.nth(1).getByRole('radio', { name: 'Yes', exact: true }).check();
+    await l.getByRole('button', { name: 'Next' }).click();
+    await expect(l.getByTestId('page-of')).toHaveText('Page 2 of 2');
+    await expect(l.getByTestId('section-head')).toContainText('Section B: Short answers');
+    await expect(l.getByTestId('section-head')).toContainText('Answer any 1 of the 2 questions. Your best 1 count.');
+    await expect(g).toHaveCount(2);
+    await g.nth(0).getByRole('radio', { name: 'Yes', exact: true }).check();
+    await g.nth(1).getByRole('radio', { name: 'No', exact: true }).check();
+    await l.getByRole('button', { name: 'Hand in' }).first().click();
+    await l.getByTestId('hand-in-confirm').click();
     await expect(l.getByTestId('results-on')).toBeVisible();
     // The release date arrives: results open by themselves, with the Mock grade and section subtotals.
     await db.query(`update public.assessments set results_release_at = now() - interval '1 minute' where id = $1`, [MOCK]);
@@ -386,7 +399,7 @@ test('2.6 Mock exams: the WASSCE template, sections with their own pool, the exa
     await expect(l.getByTestId('section-scores')).toContainText('Section B: Short answers: 1 / 1');
     await lc.close();
   } finally {
-    await db.query(`update public.platform_settings set value = 'false' where key = 'features.mock_exams'`);
+    await db.query(`update public.platform_settings set value = 'false' where key in ('features.mock_exams', 'features.quiz_pages')`);
     if (MOCK) await db.query(`delete from public.assessments where id = $1`, [MOCK]);
     await db.end();
   }
