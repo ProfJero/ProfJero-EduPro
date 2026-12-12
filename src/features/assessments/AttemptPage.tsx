@@ -173,7 +173,9 @@ function TakeAttempt({ payload }: { payload: AttemptPayload }) {
   // unsent answers and events stay on the phone and go as soon as the connection returns.
   const storeKey = `pje:attempt:${attempt.id}`;
   const eventsKey = `pje:attempt-events:${attempt.id}`;
-  const integ = payload.integrity ?? null;
+  // 3.1: a practice quiz downloaded to answer offline is meant to be left and opened again later, so leaving the page
+  // is not tracked or counted for it (only untimed practice quizzes can be downloaded).
+  const integ = payload.offline_ready ? null : (payload.integrity ?? null);
   const token = useRef<string | null>(null);
   const sending = useRef<Promise<void> | null>(null);
   const events = useRef<PendingEvent[]>((() => { try { return JSON.parse(localStorage.getItem(eventsKey) ?? '[]') as PendingEvent[]; } catch { return []; } })());
@@ -496,7 +498,7 @@ function TakeAttempt({ payload }: { payload: AttemptPayload }) {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0"><p className="truncate font-bold text-ink-900">{assessment.title}</p><p className="text-xs text-ink-500">Attempt {attempt.attempt_no} · {paged ? `Page ${page + 1} of ${pageCount} · ${questions.length - unanswered} of ${questions.length} answered` : feedback ? `Question ${i} of ${total} · your result` : i < total ? `Question ${i + 1} of ${total}` : `All ${total} answered`}</p></div>
           <div className="flex items-center gap-3">
-            <span className="text-xs font-medium text-ink-500" aria-live="polite">{saveState === 'saving' ? <><Loader2 className="mr-1 inline h-3 w-3 animate-spin" />Saving</> : saveState === 'saved' ? <><Save className="mr-1 inline h-3 w-3" />Saved</> : saveState === 'error' ? <span className="text-red-600">Not saved — retrying</span> : null}</span>
+            <span className="text-xs font-medium text-ink-500" aria-live="polite">{payload.offline_ready && !online ? <span data-testid="saved-on-phone"><Save className="mr-1 inline h-3 w-3" />Saved on this phone</span> : saveState === 'saving' ? <><Loader2 className="mr-1 inline h-3 w-3 animate-spin" />Saving</> : saveState === 'saved' ? <><Save className="mr-1 inline h-3 w-3" />Saved</> : saveState === 'error' ? <span className="text-red-600">Not saved — retrying</span> : null}</span>
             {left != null && <span role="timer" aria-label="Time remaining" className={cn('inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-mono text-sm font-bold', left < 60_000 ? 'bg-red-50 text-red-700' : left < 300_000 ? 'bg-sun-50 text-sun-700' : 'bg-ink-100 text-ink-800')}><Clock className="h-4 w-4" />{paused ? 'Paused' : fmtLeft(left)}</span>}
             {paged && <Button size="sm" variant="outline" className="lg:hidden" onClick={() => setPanelOpen(true)} data-testid="open-question-panel">Questions</Button>}
             <Button size="sm" onClick={() => setConfirm(true)}>Submit</Button>

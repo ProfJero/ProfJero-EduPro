@@ -25,7 +25,7 @@ test('3.1 Offline mode: download a course and a practice quiz, read and answer o
     insert into public.assessments (id, title, kind, class_id, status, max_attempts, results_visibility, created_by)
       values ('${QUIZ}', 'Offline practice (E2E)', 'practice', '${CLASS}', 'published', 3, 'immediate', '${TEACHER}');
     insert into public.assessment_questions (assessment_id, question_id, position) values ('${QUIZ}', '${Q1}', 0);
-    update public.platform_settings set value = 'true' where key = 'features.offline_mode';`);
+    update public.platform_settings set value = 'true' where key in ('features.offline_mode', 'features.quiz_integrity');`);
   try {
     expect((await db.query(`select offline_ok from public.assessments where id = $1`, [QUIZ])).rows[0].offline_ok).toBe(true);
     const { page: s, ctx: sc } = await asUser(browser, 'student@profjero.test');
@@ -74,9 +74,12 @@ test('3.1 Offline mode: download a course and a practice quiz, read and answer o
     // 6. Answer the practice quiz offline and hand it in on the phone.
     await go(s, attemptUrl);
     await s.getByLabel('A variable').check();
+    await expect(s.getByTestId('saved-on-phone')).toBeVisible();
+    await expect(s.getByText('Not saved — retrying')).toHaveCount(0);
     await s.getByRole('button', { name: 'Review & submit' }).click();
     await s.getByRole('button', { name: 'Submit now' }).click();
     await expect(s.getByTestId('handed-in-offline')).toContainText('Handed in on this phone');
+    await expect(s.getByText(/You left the quiz/)).toHaveCount(0);
     expect((await db.query(`select status from public.assessment_attempts where assessment_id = $1 and user_id = $2`, [QUIZ, STUDENT])).rows[0].status).toBe('in_progress');
 
     // 7. Back online: it is sent by itself and marked on the server.
@@ -97,7 +100,7 @@ test('3.1 Offline mode: download a course and a practice quiz, read and answer o
     await db.query(`
       delete from public.assessments where id = '${QUIZ}';
       delete from public.question_banks where id = '${BANK}';
-      update public.platform_settings set value = 'false' where key = 'features.offline_mode';`);
+      update public.platform_settings set value = 'false' where key in ('features.offline_mode', 'features.quiz_integrity');`);
     await db.end();
   }
 });
