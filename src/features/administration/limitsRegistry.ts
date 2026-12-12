@@ -93,6 +93,13 @@ export const LIMIT_FEATURES: LimitFeature[] = [
       { key: 'daily', label: 'Questions a day', unit: 'questions', min: 1, max: 50 },
       { key: 'max_items', label: 'Waiting items per student', unit: 'items', min: 10, max: 2000, hint: 'New mistakes are skipped when a student is at the limit.' },
     ] },
+  { id: 'live_activities', name: 'Live class activities', costs: 'Supabase Realtime messages (about 2 per student per question, only while an activity runs)',
+    why: 'Each answer tells the teacher’s screen, and each Reveal or Next tells the students’ phones. Activities end by themselves so a forgotten one never keeps using Realtime.',
+    offNote: 'Teachers cannot start new activities; running ones still end on time.',
+    defaults: { enabled: true, max_minutes: 60 },
+    fields: [
+      { key: 'max_minutes', label: 'An activity ends by itself after', unit: 'minutes', min: 5, max: 180, hint: 'A 40-student class answering 20 questions uses about 1,600 messages.' },
+    ] },
   { id: 'xp', name: 'XP points', costs: 'Supabase database space (one short row per XP gain, kept 35 days)',
     why: 'Points for each activity and daily caps, so tapping through lessons or trading “helpful” reactions cannot farm XP. Used when “XP and rankings” is on.',
     offNote: 'No new XP is given; rankings stay visible.',

@@ -404,3 +404,87 @@ test('2.6 Mock exams: the WASSCE template, sections with their own pool and page
     await db.end();
   }
 });
+
+test('2.7 Live activities: teacher starts a quick question, two students join from the banner, totals arrive live, reveal, projector shows totals and one anonymous written answer', async ({ browser }) => {
+  test.setTimeout(150_000);
+  const pg = (await import('pg')).default;
+  const db = new pg.Client({ connectionString: process.env.DB_URL ?? 'postgresql://postgres:postgres@127.0.0.1:54322/postgres' });
+  await db.connect();
+  const SCHOOL = '00000000-0000-4000-b000-000000000001'; const CLASS = '00000000-0000-4000-c000-000000000010';
+  const KWAME = '00000000-0000-4000-a000-000000000003';
+  await db.query(`insert into public.school_memberships (school_id, user_id, role) values ($1, $2, 'student') on conflict do nothing`, [SCHOOL, KWAME]);
+  await db.query(`insert into public.class_enrolments (class_id, user_id, status) values ($1, $2, 'active') on conflict (class_id, user_id) do update set status = 'active'`, [CLASS, KWAME]);
+  await db.query(`delete from public.live_activities where class_id = $1`, [CLASS]);
+  await db.query(`update public.platform_settings set value = 'true' where key = 'features.live_activities'`);
+  try {
+    const { page: t, ctx: tc } = await asUser(browser, 'schoolteacher@profjero.test');
+    await t.goto(`/teach/classes/${CLASS}?tab=activity`);
+    await t.getByTestId('q-prompt').fill('Which gas do plants take in?');
+    await t.getByTestId('q-opt-0').fill('Oxygen');
+    await t.getByTestId('q-opt-1').fill('Carbon dioxide');
+    await t.getByRole('radio', { name: 'Choice 2 is right' }).check();
+    await t.getByTestId('live-start').click();
+    await expect(t).toHaveURL(/\/teach\/activity\//);
+    const activity = t.url().split('/activity/')[1];
+
+    const { page: k, ctx: kc } = await asUser(browser, 'student@profjero.test');
+    const { page: w, ctx: wc } = await asUser(browser, 'learner@profjero.test');
+    for (const s of [k, w]) {
+      await s.goto(`/learn/classes/${CLASS}`);
+      await s.getByTestId('live-join').click();
+      await expect(s.getByTestId('live-item-0')).toContainText('Which gas do plants take in?');
+    }
+    await k.getByTestId('live-choice-1').click();
+    await expect(k.getByTestId('live-wait')).toBeVisible();
+    await w.getByTestId('live-choice-0').click();
+    await expect(w.getByTestId('live-wait')).toBeVisible();
+    await expect(k.getByTestId('live-revealed')).toHaveCount(0); // nothing about classmates before the reveal
+
+    // The teacher's screen fills in live (Realtime), without reloading.
+    await expect(t.getByText('2 of 2 answered')).toBeVisible({ timeout: 15_000 });
+    await expect(t.getByTestId('bar-1')).toContainText('1 · 50%');
+    // The projector: totals only.
+    const p = await tc.newPage();
+    await p.goto(`/teach/activity/${activity}?projector=1`);
+    await expect(p.getByTestId('projector')).toContainText('Which gas do plants take in?');
+    await expect(p.getByTestId('bar-0')).toContainText('1');
+    await expect(p.getByTestId('projector')).not.toContainText('Kofi');
+    // Names only on the teacher's device, after a tap.
+    await t.getByTestId('names-0').click();
+    await expect(t.getByTestId('answers-0')).toContainText('Kofi');
+
+    await t.getByTestId('live-reveal').click();
+    await expect(k.getByTestId('live-revealed')).toContainText('You got it right', { timeout: 15_000 });
+    await expect(w.getByTestId('live-revealed')).toContainText('Not this time', { timeout: 15_000 });
+    await expect(w.getByTestId('live-revealed').getByTestId('bar-1')).toContainText('1 · 50%');
+    await expect(p.getByTestId('projector')).toContainText('Carbon dioxide ✓', { timeout: 15_000 });
+    await t.getByTestId('live-end').click();
+    await expect(k.getByText('This activity has ended')).toBeVisible({ timeout: 15_000 });
+
+    // Exit ticket: a written comment reaches the projector only when shown, and without the name.
+    await t.goto(`/teach/classes/${CLASS}?tab=activity`);
+    await t.getByTestId('kind-exit').click();
+    await t.getByTestId('live-start').click();
+    await expect(t).toHaveURL(/\/teach\/activity\//);
+    const exit = t.url().split('/activity/')[1];
+    await k.goto(`/learn/activity/${exit}`);
+    await k.getByTestId('live-item-0').getByTestId('live-choice-1').click();
+    await k.getByTestId('live-item-1').getByTestId('live-text').fill('Please explain respiration again');
+    await k.getByTestId('live-item-1').getByTestId('live-send').click();
+    await expect(k.getByTestId('exit-sent')).toBeVisible();
+    await p.goto(`/teach/activity/${exit}?projector=1`);
+    await expect(p.getByTestId('projector')).toContainText('What should we go over again?');
+    await expect(p.getByTestId('projector')).not.toContainText('respiration');
+    await t.getByTestId('names-1').click();
+    await expect(t.getByTestId('answers-1')).toContainText('Kofi');
+    await t.getByTestId('answers-1').getByTestId('show-answer').click();
+    await expect(p.getByTestId('projector-shown')).toContainText('Please explain respiration again', { timeout: 15_000 });
+    await expect(p.getByTestId('projector')).not.toContainText('Kofi');
+    await t.getByTestId('live-end').click();
+    await Promise.all([tc.close(), kc.close(), wc.close()]);
+  } finally {
+    await db.query(`update public.platform_settings set value = 'false' where key = 'features.live_activities'`);
+    await db.query(`delete from public.live_activities where class_id = $1`, [CLASS]);
+    await db.end();
+  }
+});

@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { BarChart3, BookOpen, Plus, CalendarCheck, Check, ClipboardList, Crown, KeyRound, Medal, Presentation, Target, Users, UsersRound, Video } from 'lucide-react';
+import { BarChart3, BookOpen, Zap, Plus, CalendarCheck, Check, ClipboardList, Crown, KeyRound, Medal, Presentation, Target, Users, UsersRound, Video } from 'lucide-react';
 import { useFeature } from '@/lib/features';
 import { ClassRankings } from '@/features/rankings/ClassRankings';
 import { TeacherChallenges } from '@/features/challenges/TeacherChallenges';
+import { TeacherLiveActivities } from '@/features/liveActivities/TeacherLiveActivities';
 import { Avatar, Badge, Button, ButtonLink, Card, CardBody, CardHeader, EmptyState, Input, LoadingBlock, PageHeader, Select, StickyActions, StickyToolbar, Tabs, useToast } from '@/components/ui';
 import { supabase, unwrap } from '@/lib/supabase';
 import { cn } from '@/lib/utils';
@@ -23,6 +24,7 @@ import { ScoreSheets } from '@/features/scores/ScoreSheets';
 export function TeacherClassPage() {
   const challenges = useFeature('daily_challenges');
   const rankings = useFeature('xp_rankings');
+  const live = useFeature('live_activities');
   const { classId } = useParams();
   const { data: cls, isLoading } = useClassInfo(classId);
   const sessions = useUpcomingSessions({ classId, days: 30 });
@@ -37,6 +39,7 @@ export function TeacherClassPage() {
       {independent && <JoinRequests classId={cls.id} />}
       <Tabs value={params.get('tab') ?? 'room'} onValueChange={(v) => setParams((p) => { p.set('tab', v); return p; }, { replace: true })} tabs={[
         { value: 'room', label: <span className="inline-flex items-center gap-1.5"><Presentation className="h-4 w-4" />Classroom</span>, content: <ClassroomPanel type="class" roomId={cls.id} canModerate title={cls.name} /> },
+        ...(live.on ? [{ value: 'activity', label: <span className="inline-flex items-center gap-1.5"><Zap className="h-4 w-4" />Live activity</span>, content: <TeacherLiveActivities classId={cls.id} /> }] : []),
         { value: 'roll', label: <span className="inline-flex items-center gap-1.5"><CalendarCheck className="h-4 w-4" />Roll call</span>, content: <RollCall classId={cls.id} /> },
         { value: 'students', label: <span className="inline-flex items-center gap-1.5"><Users className="h-4 w-4" />Students</span>, content: <div className="space-y-5"><ClassRoster classId={cls.id} className={cls.name} canEdit /><SectionsManager classId={cls.id} askSection={cls.ask_section} /></div> },
         { value: 'scores', label: <span className="inline-flex items-center gap-1.5"><ClipboardList className="h-4 w-4" />Scores</span>, content: <ScoreSheets classId={cls.id} className={cls.name} /> },

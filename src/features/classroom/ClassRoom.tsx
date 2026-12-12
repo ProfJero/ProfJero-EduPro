@@ -18,6 +18,7 @@ import { GroupManager, MyGroupCard } from './GroupManager';
 import { ClassRoster, SectionPicker } from './Roster';
 import { MyScores } from '@/features/scores/ScoreSheets';
 import { RollCall } from './TeacherClass';
+import { LiveBanner } from '@/features/liveActivities/LiveBanner';
 
 export function useClassInfo(classId?: string) {
   return useQuery({
@@ -66,6 +67,7 @@ export function ClassRoomPage() {
     <div className="space-y-6">
       <PageHeader back={{ to: '/learn/classes', label: 'Classes' }} eyebrow={cls.school?.name ?? cls.subject ?? 'Class'} title={`${cls.name}${cls.stream ? ` · ${cls.stream}` : ''}`} description={cls.description ?? cls.room_label ?? undefined}
         actions={leader.data ? <Badge tone="amber" icon={<Crown className="h-3.5 w-3.5" />}>{leader.data.title}</Badge> : undefined} />
+      <LiveBanner classId={cls.id} />
       <SectionPicker classId={cls.id} ask={cls.ask_section} />
       <MyGroupCard classId={cls.id} selfJoin={cls.groups_self_join} onFind={() => setTab('groups')} />
       <Tabs value={tab} onValueChange={setTab} tabs={[

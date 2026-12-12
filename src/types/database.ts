@@ -1519,6 +1519,46 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"live_activities": {
+                  Row: {
+                    "class_id": string,"created_by": string | null,"current_index": number,"ended_at": string | null,"ends_at": string,"id": string,"items": NonNullable<Json>,"keep_results": boolean,"kind": string,"revealed": boolean,"shown": string | null,"started_at": string,"title": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "class_id": string,"created_by"?: string | null,"current_index"?: number,"ended_at"?: string | null,"ends_at": string,"id"?: string,"items": NonNullable<Json>,"keep_results"?: boolean,"kind": string,"revealed"?: boolean,"shown"?: string | null,"started_at"?: string,"title": string
+                  }
+                  Update: {
+                    "class_id"?: string,"created_by"?: string | null,"current_index"?: number,"ended_at"?: string | null,"ends_at"?: string,"id"?: string,"items"?: NonNullable<Json>,"keep_results"?: boolean,"kind"?: string,"revealed"?: boolean,"shown"?: string | null,"started_at"?: string,"title"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "live_activities_class_id_fkey"
+      columns: ["class_id"]
+isOneToOne: false
+      referencedRelation: "school_classes"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"live_responses": {
+                  Row: {
+                    "activity_id": string,"answer": NonNullable<Json>,"correct": boolean | null,"created_at": string,"item_index": number,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "activity_id": string,"answer": NonNullable<Json>,"correct"?: boolean | null,"created_at"?: string,"item_index": number,"user_id": string
+                  }
+                  Update: {
+                    "activity_id"?: string,"answer"?: NonNullable<Json>,"correct"?: boolean | null,"created_at"?: string,"item_index"?: number,"user_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "live_responses_activity_id_fkey"
+      columns: ["activity_id"]
+isOneToOne: false
+      referencedRelation: "live_activities"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"live_session_attendance": {
                   Row: {
                     "joined_at": string | null,"marked_by": string | null,"session_id": string,"source": string,"status": string,"updated_at": string,"user_id": string
@@ -2665,8 +2705,32 @@ isOneToOne: false
 "learner_work":
 { Args: Record<PropertyKey, never>; Returns: Json
                            },
+"live_answer":
+{ Args: { "p_answer": Json,"p_id": string,"p_index": number }; Returns: Json
+                           },
+"live_answers":
+{ Args: { "p_id": string,"p_index": number }; Returns: Json
+                           },
+"live_control":
+{ Args: { "p_action": string,"p_arg"?: Json,"p_id": string }; Returns: Json
+                           },
 "live_monitor":
 { Args: { "p_assessment": string }; Returns: Json
+                           },
+"live_quiz_questions":
+{ Args: { "p_assessment"?: string,"p_bank"?: string,"p_class": string }; Returns: Json
+                           },
+"live_recent":
+{ Args: { "p_class": string }; Returns: Json
+                           },
+"live_running_in_class":
+{ Args: { "p_class": string }; Returns: Json
+                           },
+"live_start":
+{ Args: { "p_class": string,"p_items"?: Json,"p_kind": string,"p_question_ids"?: (string)[],"p_title": string }; Returns: string
+                           },
+"live_state":
+{ Args: { "p_id": string }; Returns: Json
                            },
 "mark_all_notifications_read":
 { Args: Record<PropertyKey, never>; Returns: number

@@ -156,8 +156,8 @@ function QuestionCard({ n, q }: { n: number; q: QStat }) {
   );
 }
 
-function AddToChallenge({ assessment, classes, questions, onClose }: {
-  assessment: { title: string }; classes: { id: string; name: string }[]; questions: QStat[]; onClose: () => void;
+export function AddToChallenge({ assessment, classes, questions, onClose }: {
+  assessment: { title: string }; classes: { id: string; name: string }[]; questions: { id: string; prompt: string; pct: number | null }[]; onClose: () => void;
 }) {
   const toast = useToast();
   const qc = useQueryClient();

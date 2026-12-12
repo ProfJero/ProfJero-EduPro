@@ -134,6 +134,8 @@ const MyGrades = L(() => import('@/features/analytics/MyGrades'), 'MyGrades');
 const GradeHistory = L(() => import('@/features/analytics/GradeHistory'), 'GradeHistory');
 const ChallengePage = L(() => import('@/features/challenges/ChallengePage'), 'ChallengePage');
 const RevisePage = L(() => import('@/features/revision/RevisePage'), 'RevisePage');
+const LearnerLive = L(() => import('@/features/liveActivities/LearnerLive'), 'LearnerLivePage');
+const LiveRun = L(() => import('@/features/liveActivities/LiveRun'), 'LiveRunPage');
 const EmailConfirm = L(() => import('@/features/challenges/EmailLinks'), 'EmailConfirm');
 const EmailUnsubscribe = L(() => import('@/features/challenges/EmailLinks'), 'EmailUnsubscribe');
 const NotesPage = L(() => import('@/features/notes/NotesPage'), 'NotesPage');
@@ -268,6 +270,7 @@ export function App() {
                     <Route path="grades/history" element={<GradeHistory />} />
                     <Route path="challenges/:challengeId" element={<ChallengePage />} />
                     <Route path="revise" element={<RevisePage />} />
+                    <Route path="activity/:id" element={<LearnerLive />} />
                     <Route path="notes" element={<NotesPage />} />
                     <Route path="notes/:noteId" element={<NoteEditPage />} />
                   </Route>
@@ -289,6 +292,7 @@ export function App() {
                     <Route path="assignments" element={<TeachAssignments />} />
                     <Route path="assignments/:assignmentId" element={<AssignmentManage />} />
                     <Route path="live" element={<TeachLive />} />
+                    <Route path="activity/:id" element={<LiveRun />} />
                     <Route path="students" element={<TeachStudents />} />
                     <Route path="resources" element={<TeachResources />} />
                     <Route path="announcements" element={<TeachAnnouncements />} />
