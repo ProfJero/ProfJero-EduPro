@@ -96,7 +96,12 @@ test('submitting marks on the server, once; practice only (nothing in the gradeb
   const answers = Object.fromEntries(qs(5).map((q, i) => [q, { option_id: i < 4 ? O(i + 1, 1) : O(i + 1, 2) }]));
   const r = ok(await student.rpc('submit_daily_challenge', { p_id: chId, p_answers: answers }));
   assert.equal(r.correct, 4); assert.equal(r.total, 5); assert.equal(r.points, 40);
-  assert.equal(r.questions[4].correct, false); assert.ok(r.questions[4].explanation);
+  assert.equal(r.questions[4].correct, false, 'right or wrong is shown at once');
+  // Answers and explanations stay on the server while classmates can still take it.
+  assert.equal(r.answers_open, false);
+  for (const q of r.questions) { assert.equal(q.answer, null, 'no correct answer before close'); assert.equal(q.explanation, null, 'no explanation before close'); }
+  assert.ok(!JSON.stringify(ok(await student.rpc('start_daily_challenge', { p_id: chId }))).includes('"answer":{'), 'not via reopening either');
+  assert.ok(!JSON.stringify(ok(await student.rpc('daily_challenge_result', { p_id: chId }))).includes('Because.'), 'not via the result call');
   const again = ok(await student.rpc('submit_daily_challenge', { p_id: chId, p_answers: Object.fromEntries(qs(5).map((q, i) => [q, { option_id: O(i + 1, 1) }])) }));
   assert.equal(again.correct, 4, 'second hand-in changes nothing');
   ok(await student2.rpc('start_daily_challenge', { p_id: chId }));
@@ -109,6 +114,19 @@ test('submitting marks on the server, once; practice only (nothing in the gradeb
   const all = ok(await teacher.from('daily_challenge_attempts').select('user_id').eq('challenge_id', chId));
   assert.equal(all.length, 2);
   assert.ok(ok(await student.rpc('my_daily_challenges')).streak >= 1);
+});
+
+test('after the challenge closes, answers and explanations open', async () => {
+  const saved = (await db.query(`select opens_at, closes_at from public.daily_challenges where id = $1`, [chId])).rows[0];
+  await db.query(`update public.daily_challenges set opens_at = now() - interval '2 hours', closes_at = now() - interval '1 minute' where id = $1`, [chId]);
+  try {
+    const r = ok(await student.rpc('daily_challenge_result', { p_id: chId }));
+    assert.equal(r.answers_open, true);
+    assert.deepEqual(r.questions[4].answer, { correct: [O(5, 1)] });
+    assert.equal(r.questions[4].explanation, 'Because.');
+  } finally {
+    await db.query(`update public.daily_challenges set opens_at = $2, closes_at = $3 where id = $1`, [chId, saved.opens_at, saved.closes_at]);
+  }
 });
 
 test('weekly board: top 10 + own position, short names, Hide my name', async () => {

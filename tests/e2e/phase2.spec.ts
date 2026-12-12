@@ -48,7 +48,15 @@ test('2.1 Daily challenges: teacher fills days, learner takes today’s from Hom
     await qs.nth(4).getByText('No').click();
     await l.getByTestId('challenge-submit').click();
     await expect(l.getByTestId('challenge-result')).toContainText('4 / 5');
+    // Right or wrong now; the answers and explanations only once the challenge closes for the class.
+    await expect(l.getByTestId('answers-open-note')).toHaveText(/^Answers and explanations open at \d{1,2}(:\d\d)? (am|pm)\.$/);
+    await expect(l.getByText('Correct answer: Yes')).toHaveCount(0);
+    await expect(l.getByText('The right one is Yes.')).toHaveCount(0);
+    await db.query(`update public.daily_challenges set opens_at = now() - interval '2 hours', closes_at = now() - interval '1 minute' where class_id = $1 and day = private.accra_today()`, [CLASS]);
+    await l.reload();
     await expect(l.getByText('Correct answer: Yes')).toBeVisible();
+    await expect(l.getByText('The right one is Yes.').first()).toBeVisible();
+    await expect(l.getByTestId('answers-open-note')).toHaveCount(0);
     await expect(l.getByTestId('my-rank')).toHaveText(/You’re 1st this week · 40 points/);
     await expect(l.getByTestId('challenge-board')).toContainText('Kofi A. (you)');
     await l.getByTestId('hide-name').click(); // controlled box: it ticks on the next render

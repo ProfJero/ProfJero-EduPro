@@ -17,7 +17,7 @@ export type MyChallenges = { enabled: boolean; streak?: number; today?: TodayCha
 export type ChallengeQuestion = AttemptQuestion & { correct?: boolean; answer?: Record<string, unknown> | null };
 export type ChallengePayload = {
   id: string; title: string; class_id?: string; closes_at?: string; submitted: boolean;
-  correct?: number; total?: number; points?: number; streak?: number;
+  correct?: number; total?: number; points?: number; streak?: number; answers_open?: boolean; answers_open_at?: string;
   questions: (Omit<ChallengeQuestion, 'response' | 'marks'> & { response?: Record<string, unknown> | null })[];
 };
 export type BoardRow = { rank: number; name: string; points: number; days: number; me: boolean; hidden: boolean };

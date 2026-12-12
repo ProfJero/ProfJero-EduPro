@@ -10,6 +10,13 @@ import { CorrectAnswer, isAnswered, QuestionInput, type AttemptQuestion } from '
 import { call, type ChallengePayload } from './api';
 import { Leaderboard } from './Leaderboard';
 
+/** "9 pm", or "9:30 pm" (Ghana time = GMT; shown in the phone's time like the rest of the app). */
+const openTime = (iso?: string) => {
+  if (!iso) return '9 pm';
+  const d = new Date(iso); const h = d.getHours(); const m = d.getMinutes();
+  return `${h % 12 || 12}${m ? `:${String(m).padStart(2, '0')}` : ''} ${h < 12 ? 'am' : 'pm'}`;
+};
+
 const asQuestion = (q: ChallengePayload['questions'][number], response?: Record<string, unknown>): AttemptQuestion =>
   ({ ...q, marks: 1, response: response ?? (q.response as Record<string, unknown> | null) ?? {}, answer_key: (q as { answer?: Record<string, unknown> | null }).answer ?? null });
 
@@ -55,6 +62,7 @@ export function ChallengePage() {
             {(p.streak ?? 0) > 0 && <Badge tone="amber" icon={<Flame className="h-3.5 w-3.5" />}>{p.streak}-day streak</Badge>}
           </div>
           <p className="w-full text-sm text-ink-500">This is practice: it does not count in your grades.</p>
+          {!p.answers_open && <p className="w-full text-sm font-semibold text-brand-800" data-testid="answers-open-note">Answers and explanations open at {openTime(p.answers_open_at)}.</p>}
         </CardBody></Card>
         <div className="grid gap-6 xl:grid-cols-[1.4fr_1fr]">
           <div className="space-y-4">
@@ -67,7 +75,7 @@ export function ChallengePage() {
                     {(q as { correct?: boolean }).correct ? <CheckCircle2 className="h-5 w-5 shrink-0 text-growth-600" aria-label="Correct" /> : <XCircle className="h-5 w-5 shrink-0 text-red-600" aria-label="Not correct" />}
                   </div>
                   <QuestionInput q={aq} value={aq.response} onChange={() => undefined} readOnly />
-                  {!(q as { correct?: boolean }).correct && <CorrectAnswer q={aq} />}
+                  {p.answers_open && !(q as { correct?: boolean }).correct && <CorrectAnswer q={aq} />}
                   {q.explanation && <p className="text-sm text-ink-600">{q.explanation}</p>}
                 </CardBody></Card>
               );
