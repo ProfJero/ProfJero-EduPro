@@ -91,8 +91,8 @@ export const LIMIT_FEATURES: LimitFeature[] = [
     defaults: { enabled: true, max_personal: 50 },
     fields: [{ key: 'max_personal', label: 'Own events per student', unit: 'events', min: 0, max: 200, hint: 'A weekly event counts once, however many weeks it repeats.' }] },
   { id: 'quiet_hours', name: 'Quiet hours (phone notifications)', costs: 'Free',
-    why: 'No phone notifications at night (Ghana time). Reminders due during quiet hours are sent when they end, if still useful; everything still appears in the app at once.',
-    offNote: 'Phone notifications are sent at any time of day.',
+    why: 'No phone notifications to learners at night (Ghana time). Reminders due during quiet hours are sent when they end, if still useful; everything still appears in the app at once. Teachers and admins are not affected.',
+    offNote: 'Phone notifications are sent to everyone at any time of day.',
     defaults: { enabled: false, start_hour: 21, end_hour: 6 },
     fields: [
       { key: 'start_hour', label: 'Quiet from (hour, 24-hour clock)', unit: ':00', min: 0, max: 23, hint: '21 = 9 pm. Ghana time (GMT).' },

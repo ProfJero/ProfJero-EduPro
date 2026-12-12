@@ -137,16 +137,27 @@ test('deadline reminders respect the Settings choice', async () => {
   assert.ok((await notes(LEADER, 'assignment_deadline')).find((n) => n.data.assignment_id === A).data.at, 'carries the due time');
 });
 
-test('quiet hours: reminder pushes are held and sent at the end if still useful; other pushes are dropped; the app gets them at once', async () => {
+test('quiet hours (learners only): reminder pushes are held and sent at the end if still useful; other pushes are dropped; the app gets them at once', async () => {
   const h = (await db.query(`select extract(hour from now() at time zone 'Africa/Accra')::int h`)).rows[0].h;
   await setLimit('quiet_hours', { enabled: true, start_hour: h, end_hour: (h + 1) % 24 });
   assert.equal((await db.query(`select private.quiet_now() q`)).rows[0].q, true);
   await db.query(`delete from private.push_held`);
+  // Earlier test files may have made learner2 staff somewhere; here they are a plain learner.
+  await db.query(`delete from public.user_roles where user_id = $1 and role <> 'learner'`, [MEMBER]);
+  await db.query(`delete from public.school_memberships where user_id = $1 and role in ('teacher', 'school_admin')`, [MEMBER]);
   await db.query(`select private.notify($1, 'personal_reminder', 'Coming up: test', null, '/calendar', jsonb_build_object('at', now() + interval '2 hours'))`, [MEMBER]);
   await db.query(`select private.notify($1, 'personal_reminder', 'Coming up: stale', null, '/calendar', jsonb_build_object('at', now() - interval '1 minute'))`, [MEMBER]);
   await db.query(`select private.notify($1, 'message', 'New message', null, '/inbox', '{}'::jsonb)`, [MEMBER]);
   assert.equal((await notes(MEMBER, 'message')).length >= 1, true, 'in the app straight away');
   assert.equal((await db.query(`select count(*)::int n from private.push_held`)).rows[0].n, 2, 'two reminders held, the message is not');
+  // Learners only: a teacher's reminder is not held, and their Settings shows no quiet hours.
+  await db.query(`select private.notify($1, 'live_class_soon', 'Starting in 30 minutes: staff', null, '/teach', jsonb_build_object('at', now() + interval '30 minutes'))`, [TEACHER]);
+  assert.equal((await db.query(`select count(*)::int n from private.push_held where user_id = $1`, [TEACHER])).rows[0].n, 0, 'teachers are not held');
+  assert.deepEqual((await db.query(`select private.quiet_applies($1) l, private.quiet_applies($2) t`, [MEMBER, TEACHER])).rows[0], { l: true, t: false });
+  const tq = ok(await teacher.rpc('my_reminder_prefs'));
+  assert.equal(tq.quiet.enabled, false, 'no quiet-hours note for a teacher');
+  const mq = ok(await member.rpc('my_reminder_prefs'));
+  assert.equal(mq.quiet.enabled, true, 'the learner sees the note');
   assert.equal((await db.query(`select private.push_release() n`)).rows[0].n, 0, 'nothing is pushed during quiet hours');
   // quiet hours end
   await setLimit('quiet_hours', { enabled: true, start_hour: (h + 2) % 24, end_hour: (h + 3) % 24 });
