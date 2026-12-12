@@ -8,8 +8,8 @@ export function reportError(err: unknown, path = typeof location !== 'undefined'
   if (sent >= 5) return;
   sent++;
   const e = err instanceof Error ? err : new Error(String(err));
-  void supabase.rpc('report_client_error', { p_message: `${e.name}: ${e.message}`.slice(0, 500), p_stack: (e.stack ?? '').slice(0, 1000), p_path: path.slice(0, 300),
-    p_release: APP_VERSION, p_device: deviceId() });
+  supabase.rpc('report_client_error', { p_message: `${e.name}: ${e.message}`.slice(0, 500), p_stack: (e.stack ?? '').slice(0, 1000), p_path: path.slice(0, 300),
+    p_release: APP_VERSION, p_device: deviceId() }).then(() => undefined, () => undefined); // a builder only sends once awaited/then'd
 }
 if (typeof window !== 'undefined') {
   window.addEventListener('error', (e) => { if (e.error) reportError(e.error); });

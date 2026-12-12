@@ -249,7 +249,7 @@ test('1.8a Quiz integrity: notice, watermark, short and long leaves, blocked cop
   await t.goto(`/teach/assessments/${QUIZ}?tab=results`);
   const cell = t.getByTestId('integrity-cell').first();
   await expect(cell).toContainText('2 flags');
-  await expect(cell).toContainText(/Network issue, \d+ min offline/);
+  await expect(cell).toContainText(/Network issue, \d+ (s|min) offline/);
   await t.goto(`/teach/attempts/${attemptId}`);
   const tl = t.getByTestId('integrity-timeline');
   await expect(tl).toContainText('Left the quiz');

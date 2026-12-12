@@ -14,6 +14,13 @@ type Usage = { day: string; metrics: Record<string, { today: number; week: numbe
 const PAID = ['ai', 'uploads', 'code_runner', 'email'];
 
 /** Owner console: switch costly features on/off and edit their limits. Enforced on the server. */
+/** The usage summary leaves a number empty (null) when nothing happened today; show those as 0 rather than crash. */
+type Metric = { today: number; week: number; users_today: number; at_limit: number };
+function metric(m: Partial<Record<keyof Metric, number | null>> | undefined): Metric | undefined {
+  if (!m) return undefined;
+  return { today: Number(m.today ?? 0), week: Number(m.week ?? 0), users_today: Number(m.users_today ?? 0), at_limit: Number(m.at_limit ?? 0) };
+}
+
 export function AdminLimits() {
   const qc = useQueryClient();
   const toast = useToast();
@@ -39,9 +46,9 @@ export function AdminLimits() {
       {usage.data && (
         <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
           <Stat label="AI requests today" value={usage.data.ai?.today ?? 0} sub={`${usage.data.ai?.users_today ?? 0} people · ${(usage.data.ai?.week ?? 0).toLocaleString()} this week`} />
-          <Stat label="Uploads today" value={usage.data.metrics.uploads?.today ?? 0} sub={`${usage.data.metrics.uploads?.week ?? 0} this week`} />
-          <Stat label="Chat messages today" value={usage.data.metrics.messages?.today ?? 0} sub={`${usage.data.metrics.messages?.users_today ?? 0} people`} />
-          <Stat label="Notifications today" value={usage.data.notifications_today} sub={`${usage.data.metrics.push?.today ?? 0} sent to phones`} />
+          <Stat label="Uploads today" value={usage.data.metrics?.uploads?.today ?? 0} sub={`${usage.data.metrics?.uploads?.week ?? 0} this week`} />
+          <Stat label="Chat messages today" value={usage.data.metrics?.messages?.today ?? 0} sub={`${usage.data.metrics?.messages?.users_today ?? 0} people`} />
+          <Stat label="Notifications today" value={usage.data.notifications_today ?? 0} sub={`${usage.data.metrics?.push?.today ?? 0} sent to phones`} />
         </div>
       )}
       <NewFeatures />
@@ -49,7 +56,7 @@ export function AdminLimits() {
       <EmailAdmin />
       <h2 className="pt-2 text-lg font-extrabold">Costly features</h2>
       <div className="grid gap-4 xl:grid-cols-2">
-        {LIMIT_FEATURES.map((f) => <FeatureCard key={f.id} f={f} value={current(f)} usage={f.usageMetric === 'ai' ? (usage.data?.ai ? { today: usage.data.ai.today, week: usage.data.ai.week, users_today: usage.data.ai.users_today, at_limit: 0 } : undefined) : usage.data?.metrics[f.usageMetric ?? '']}
+        {LIMIT_FEATURES.map((f) => <FeatureCard key={f.id} f={f} value={current(f)} usage={metric(f.usageMetric === 'ai' ? (usage.data?.ai ? { ...usage.data.ai, at_limit: 0 } : undefined) : usage.data?.metrics?.[f.usageMetric ?? ''])}
           saving={save.isPending && save.variables?.id === f.id} onSave={(value) => save.mutate({ id: f.id, value }, { onSuccess: () => toast.success(`${f.name} saved`) })} />)}
       </div>
       <Alert tone="info" title="How limits work">Daily limits reset at midnight Ghana time. Teachers and moderators are never blocked from chatting. The AI per-learner limit can only lower — never raise — what a learner’s plan includes (Plans, prices & subscriptions).</Alert>

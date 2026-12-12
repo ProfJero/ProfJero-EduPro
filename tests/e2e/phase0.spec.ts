@@ -37,3 +37,24 @@ test('owner switches the AI off in Usage limits and learners are told', async ({
   await expect(o.getByText(/Off: Learners and teachers see/)).toHaveCount(0);
   await oc.close();
 });
+
+test('Usage limits opens when something was used this week but not yet today (the summary leaves "today" empty)', async ({ browser }) => {
+  const pg = (await import('pg')).default;
+  const db = new pg.Client({ connectionString: process.env.DB_URL ?? 'postgresql://postgres:postgres@127.0.0.1:54322/postgres' });
+  await db.connect();
+  const KWAME = '00000000-0000-4000-a000-000000000003';
+  await db.query(`delete from public.usage_counters where metric in ('uploads', 'messages') and day = (now() at time zone 'Africa/Accra')::date`);
+  await db.query(`insert into public.usage_counters (user_id, metric, day, count) values ($1, 'uploads', (now() at time zone 'Africa/Accra')::date - 2, 2), ($1, 'messages', (now() at time zone 'Africa/Accra')::date - 3, 4)
+    on conflict (user_id, metric, day) do update set count = excluded.count`, [KWAME]);
+  try {
+    const { page: o, ctx: oc } = await asUser(browser, 'owner@profjero.test');
+    await o.goto('/admin/limits');
+    await expect(o.getByRole('heading', { name: 'Usage limits & switches' })).toBeVisible();
+    await expect(o.getByText('This page hit a snag')).toHaveCount(0);
+    await expect(o.getByText('Today: 0').first()).toBeVisible();
+    await oc.close();
+  } finally {
+    await db.query(`delete from public.usage_counters where user_id = $1 and metric in ('uploads', 'messages')`, [KWAME]);
+    await db.end();
+  }
+});
