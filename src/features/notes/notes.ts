@@ -25,7 +25,8 @@ export function useNotesUsage(enabled = true) {
 
 export function useNote(id: string | null | undefined) {
   return useQuery({
-    queryKey: ['note', id], enabled: Boolean(id),
+    // An editor must open the server's latest copy: a cached one can predate a save that just finished.
+    queryKey: ['note', id], enabled: Boolean(id), staleTime: 0, refetchOnMount: 'always',
     queryFn: async () => {
       const { data, error } = await supabase.from('student_notes').select(`${NOTE_LIST_COLS}, body`).eq('id', id!).maybeSingle();
       if (error) throw error;

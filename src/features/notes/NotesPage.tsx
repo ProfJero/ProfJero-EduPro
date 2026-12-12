@@ -111,7 +111,9 @@ export function NoteEditPage() {
   return (
     <div className="mx-auto max-w-3xl">
       <Link to="/learn/notes" className="mb-4 inline-flex items-center gap-1 text-sm font-semibold text-ink-500 hover:text-brand-700"><ChevronLeft className="h-4 w-4" />My notes</Link>
-      {!isNew && note.isLoading ? <LoadingBlock /> : !isNew && !note.data ? (
+      {/* Wait for a fresh copy from the server: a cached one can be older than a save that just finished,
+          and the editor keeps the text it opened with. */}
+      {!isNew && (note.isLoading || !note.isFetchedAfterMount) ? <LoadingBlock /> : !isNew && !note.data ? (
         <Alert tone="warning">This note was not found. It may have been deleted.</Alert>
       ) : (
         <Card><CardBody>

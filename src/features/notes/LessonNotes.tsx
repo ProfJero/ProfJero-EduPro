@@ -32,6 +32,8 @@ export function LessonNotes({ courseId, lessonId, openNoteId, onOpenNote }: {
     const isNew = openNoteId === 'new';
     const note = isNew ? null : notes.find((n) => n.id === openNoteId) ?? null;
     // A note just copied from Key points may not be in the list yet: wait for it rather than open a blank note.
+    // Also wait while the list is refreshing after a save, so the editor never opens an older copy.
+    if (!isNew && note && list.isFetching) return <LoadingBlock rows={2} />;
     if (!isNew && !note) return list.isFetching ? <LoadingBlock rows={2} /> : <EmptyState title="Note not found" action={<Button size="sm" onClick={() => onOpenNote(null)}>Back</Button>} />;
     return (
       <div className="space-y-3">
